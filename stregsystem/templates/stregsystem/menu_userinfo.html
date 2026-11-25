@@ -14,8 +14,8 @@
 
    {% spaceless %}
    <h4>Du {% if negative_balance %}
-   skylder <span style="color: red;">{{member.balance|money|cut:"-"}}</span> kroner
-   {% else %}har {{member.balance|money}} kroner til gode!
+   skylder <span style="color: red;">{{member.balance|money_sd|cut:"-"}}</span>
+   {% else %}har {{member.balance|money_sd}} til gode!
    {% endif %}
    </h4>
    {% endspaceless %}
@@ -40,7 +40,7 @@
       <tr>
          <th>Dato og tidspunkt</th>
          <th>Produkt</th>
-         <th>Pris</th>
+         <th>Pris (𝓕$)</th>
          {% if anySaleHasBeenRefundedInPage %}
             <th>Refunderet</th>
          {% endif %}
@@ -109,7 +109,7 @@
       </tr>
       <tr>
          <td>Forbrug</td>
-         <td>{{stats_none_refunded.total_amount|money}} 𝓕$ / {{stats_none_refunded.total_purchases}} køb</td>
+         <td>{{stats_none_refunded.total_amount|money_sd}} / {{stats_none_refunded.total_purchases}} køb</td>
       </tr>
    </table>
    <a href="/{{room.id}}/send_csv_mail/{{member.id}}/">Anmod om bruger data</a>
