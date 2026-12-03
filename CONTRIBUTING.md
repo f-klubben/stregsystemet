@@ -24,7 +24,7 @@ discussions about coding style.
 
 Run `black`:
 ```
-black --target-version py36 --line-length 120 --skip-string-normalization --exclude '(migrations|urls\.py)' stregsystem stregreport kiosk 
+black --target-version py36 --line-length 120 --skip-string-normalization --exclude '(migrations|urls\.py)' stregsystem stregreport
 ```
 
 Since Black has been applied during the lifespan of Stregsystemet, some commits may be misattributed to `cogitantium <falke.cs@gmail.com>`. 

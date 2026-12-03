@@ -3,6 +3,7 @@ Coverage==7.13.5
 pytz==2026.1
 freezegun==1.5.1
 Django-Select2==8.2.3
+django-kiosk==0.1.0
 django-debug-toolbar==4.3.0
 requests==2.33.0
 qrcode==8.2
