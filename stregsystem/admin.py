@@ -161,7 +161,7 @@ class ProductActivatedListFilter(admin.SimpleListFilter):
 
 class ProductAdmin(BaseAdmin):
     search_fields = ('name', 'price', 'id')
-    list_filter = (ProductActivatedListFilter, 'deactivate_date', 'price')
+    list_filter = (ProductActivatedListFilter, 'deactivate_date', 'price', 'comes_with_cup')
 
     def _get_fields_to_display(self):
         return [
@@ -180,6 +180,7 @@ class ProductAdmin(BaseAdmin):
         "rooms",
         "alcohol_content_ml",
         "caffeine_content_mg",
+        "comes_with_cup",
     )
 
     def _get_fields_to_display_as_readonly(self) -> list[str]:
