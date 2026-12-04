@@ -688,6 +688,10 @@ class Product(BaseModel):  # id automatisk...
     rooms = models.ManyToManyField(Room, blank=True)
     alcohol_content_ml = models.FloatField(default=0.0, null=True)
     caffeine_content_mg = models.IntegerField(default=0)
+    comes_with_cup = models.BooleanField(
+        default=False,
+        help_text="Udleveres i en (plastik)kop, fx fadøl. Bruges til at estimere antal udleverede kopper i salgsrapporten.",
+    )
 
     @deprecated
     def __unicode__(self):

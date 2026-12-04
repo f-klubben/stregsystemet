@@ -1,6 +1,10 @@
 ﻿{% extends "admin/base_site.html" %}
 
 {% block title %}Salgsrapporteringer{% endblock %}
+{% block extrahead %}{{ block.super }}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
+{{ form.media }}
+{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="../../../">Hjem</a>&nbsp;&rsaquo;&nbsp;<a href="../../">Stregsystem</a>&nbsp;&rsaquo;&nbsp;<a href="../">Reports</a>&nbsp;&rsaquo;&nbsp;Salgsraporteringer</div>{% endblock %}
 
 {% block content %}
@@ -9,6 +13,10 @@
 <script type="text/javascript">window.__admin_media_prefix__ = "/media/";</script>
 
 <script type="text/javascript" src="/admin/jsi18n/"></script>
+<script type="text/javascript">
+// Make the admin calendar pop-up read and write dd-mm-yyyy
+django.formats.DATE_INPUT_FORMATS = ['%d-%m-%Y'];
+</script>
 <script type="text/javascript" src="{% static 'admin/js/admin/RelatedObjectLookups.js' %}"></script>
 <script type="text/javascript" src="{% static 'admin/js/actions.min.js' %}"></script>
 <script type="text/javascript" src="{% static 'admin/js/calendar.js' %}"></script>
@@ -17,26 +25,92 @@
 <div id="content-main">
 <h1>Salg</h1>
 <form action="./" method="post">{% csrf_token %}
-	<label for="id_from_date" class="required">Fra:</label>
-	<p class="datetime">Dato: <input id="id_from_date" type="text" class="vDateField" name="from_date" size="10" value="{{from_time}}" /></p>
-    <label for="id_to_date" class="required">Til:</label>
-	<p class="datetime">Dato: <input id="id_to_date" type="text" class="vDateField" name="to_date" size="10" value="{{to_time}}" /></p>
-	<label for="id_products">Produkter:</label>
-	<textarea id="id_products" type="text" class="vTextField" name="products">{{products}}</textarea>
+	{{ form.non_field_errors }}
+	<label for="{{ form.from_date.id_for_label }}" class="required">Fra:</label>
+	<p class="datetime">Dato: {{ form.from_date }} <small>(dd-mm-åååå)</small></p>
+	{{ form.from_date.errors }}
+	<label for="{{ form.to_date.id_for_label }}" class="required">Til:</label>
+	<p class="datetime">Dato: {{ form.to_date }} <small>(dd-mm-åååå)</small></p>
+	{{ form.to_date.errors }}
+	<label for="{{ form.products.id_for_label }}" class="required">Produkter:</label>
+	<p>{{ form.products }}</p>
+	{{ form.products.errors }}
+	<label for="{{ form.round_minutes.id_for_label }}">{{ form.round_minutes.label }}:</label>
+	<p>{{ form.round_minutes }} <small>{{ form.round_minutes.help_text }}</small></p>
+	{{ form.round_minutes.errors }}
 	<input type="submit" value="Vis">
+	<input type="button" value="I dag" onclick="setSingleDay(0)">
+	<input type="button" value="I går" onclick="setSingleDay(1)">
 	<br />
-	<label><small>Produkter separeres med mellemrum, f.eks: <i>11 32 14</i></small></label>
+	<p id="product-paste-message" class="errornote" style="display: none"></p>
+	<label><small>Søg på produkt-ID, navn eller alias, og vælg et eller flere produkter. Du kan også indsætte en liste af ID'er, fx <i>11 32 14</i>. Sæt "Fra" og "Til" til samme dato for at se salget på én bestemt dag.</small></label>
 	</form>
+<script type="text/javascript">
+function setSingleDay(daysAgo) {
+	var d = new Date();
+	d.setDate(d.getDate() - daysAgo);
+	var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+	var s = pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear();
+	document.getElementById('{{ form.from_date.id_for_label }}').value = s;
+	document.getElementById('{{ form.to_date.id_for_label }}').value = s;
+}
+
+// Pasting a list of ids (e.g. "11 32 14" or "11, 32, 14") into the product search selects all of them
+$(document).on('paste', '.select2-search__field', function (e) {
+	var select = $('#{{ form.products.id_for_label }}');
+	var container = select.next('.select2-container')[0];
+	if (!container || !container.contains(this)) {
+		return;
+	}
+	var text = (e.originalEvent.clipboardData || window.clipboardData).getData('text');
+	if (!/^[\d\s,;]+$/.test(text) || !/\d/.test(text)) {
+		return; // not a list of ids: paste as a normal search
+	}
+	e.preventDefault();
+	var ids = text.split(/[\s,;]+/).filter(function (id, i, all) { return id && all.indexOf(id) === i; });
+	var message = $('#product-paste-message').hide();
+	var lookups = ids.map(function (id) {
+		return $.getJSON(select.data('ajax--url'), {term: id, field_id: select.data('field_id')}).then(
+			function (data) {
+				var match = data.results.filter(function (r) { return String(r.id) === id; })[0];
+				return {id: id, text: match ? match.text : null};
+			},
+			function () { return $.Deferred().resolve({id: id, text: null}); }
+		);
+	});
+	$.when.apply($, lookups).done(function () {
+		var missing = [];
+		Array.prototype.slice.call(arguments).forEach(function (product) {
+			if (!product.text) {
+				missing.push(product.id);
+				return;
+			}
+			var option = select.find('option[value="' + product.id + '"]');
+			if (option.length) {
+				option.prop('selected', true);
+			} else {
+				select.append(new Option(product.text, product.id, true, true));
+			}
+		});
+		select.trigger('change');
+		select.select2('close');
+		if (missing.length) {
+			message.text('Fandt ikke produkt-ID: ' + missing.join(', ')).show();
+		}
+	});
+});
+</script>
 	<br /><br />
 {% if sales %}
 <table border="1" cellspacing="2" cellpadding="2">
 <tr>
-	<th valign="top" colspan="4">Salg</th>
+	<th valign="top" colspan="5">Salg ({{from_date|date:"d-m-Y"}} til {{to_date|date:"d-m-Y"}})</th>
 </tr>
 <tr>
 	<th>ID</th>
 	<th>Produkt</th>
-	<th>Salg</th>
+	<th title="Antal solgte enheder (fx kopper)">Stk.</th>
+	<th title="Antal køb. Køber man 4 på én gang, tæller det som 1 køb">Køb</th>
 	<th>Kroner</th>
 </tr>
 {% for sale in sales %}
@@ -45,9 +119,99 @@
 	<td>{{sale.1}}</td>
 	<td style="text-align: right">{{sale.2}}</td>
 	<td style="text-align: right">{{sale.3}}</td>
+	<td style="text-align: right">{{sale.4}}</td>
 </tr>
 {% endfor %}
 </table>
+
+<br />
+<h2>Estimeret antal kopper</h2>
+{% with rows=cup_estimate.0 totals=cup_estimate.1 %}
+{% if not cup_products %}
+<p>Ingen af de valgte produkter udleveres i en kop. Sæt flueben i "Comes with cup" på produktet i admin for at tælle det med.</p>
+{% else %}
+<p>Tæller kun produkter der udleveres i en kop:
+{% for product in cup_products %}{{product.name}} ({{product.pk}}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+{% endif %}
+{% if rows %}
+<table border="1" cellspacing="2" cellpadding="2">
+<tr>
+	<th>Dato</th>
+	<th title="Mindst mulige antal kopper: hver køber har fået én kop">Unikke købere (min.)</th>
+	<th>Estimeret kopper</th>
+	<th title="Højst mulige antal kopper: én ny kop pr. solgt enhed">Stk. solgt (maks.)</th>
+</tr>
+{% for row in rows %}
+<tr>
+	<td>{{row.0|date:"D d-m-Y"}}</td>
+	<td style="text-align: right">{{row.1}}</td>
+	<td style="text-align: right"><b>{{row.3}}</b></td>
+	<td style="text-align: right">{{row.2}}</td>
+</tr>
+{% endfor %}
+<tr>
+	<th>TOTAL</th>
+	<th style="text-align: right">{{totals.0}}</th>
+	<th style="text-align: right">{{totals.2}}</th>
+	<th style="text-align: right">{{totals.1}}</th>
+</tr>
+</table>
+<p><small>
+	Antager at hver person genbruger sin egen kop resten af dagen. Køb fra samme person med under {{round_minutes}} min. imellem regnes som én runde til en gruppe
+	(fx fadøl:4, eller 4 enkeltkøb i træk), og hver enhed i runden er en kop til en ny person.
+	En persons kopper for dagen er dermed antallet i personens største runde.
+	Produkterne med kop regnes samlet: køber man fx to forskellige fadøl i samme runde, er det to kopper.
+	"Unikke købere" i TOTAL er summen af dagene.
+</small></p>
+{% endif %}
+{% endwith %}
+
+<br />
+<h2>Salg pr. dag ({{from_date|date:"d-m-Y"}} til {{to_date|date:"d-m-Y"}})</h2>
+{% if daily_rows %}
+<table border="1" cellspacing="2" cellpadding="2">
+<tr>
+	<th rowspan="2">Dato</th>
+	{% for product in daily_products %}<th colspan="2">{{product.1}} ({{product.0}})</th>{% endfor %}
+	<th colspan="2">I alt</th>
+</tr>
+<tr>
+	{% for product in daily_products %}<th>Stk.</th><th>Køb</th>{% endfor %}
+	<th>Stk.</th><th>Køb</th>
+</tr>
+{% for row in daily_rows %}
+<tr>
+	<td>{{row.0|date:"D d-m-Y"}}</td>
+	{% for count in row.1 %}<td style="text-align: right">{{count.0}}</td><td style="text-align: right">{{count.1}}</td>{% endfor %}
+	<td style="text-align: right"><b>{{row.2.0}}</b></td><td style="text-align: right"><b>{{row.2.1}}</b></td>
+</tr>
+{% endfor %}
+<tr>
+	<th>TOTAL</th>
+	{% for total in daily_totals %}<th style="text-align: right">{{total.0}}</th><th style="text-align: right">{{total.1}}</th>{% endfor %}
+</tr>
+</table>
+<p><small><b>Stk.</b> er antal solgte enheder (fx kopper). <b>Køb</b> er antal gange der er købt: køber en person 4 på én gang, er det 4 stk. men 1 køb. Dage uden salg af de valgte produkter vises ikke.</small></p>
+
+<h2>Antal pr. køb</h2>
+<table border="1" cellspacing="2" cellpadding="2">
+<tr>
+	<th>Stk. pr. køb</th>
+	{% for product in daily_products %}<th>{{product.1}} ({{product.0}})</th>{% endfor %}
+	<th>I alt</th>
+</tr>
+{% for size in purchase_sizes %}
+<tr>
+	<td style="text-align: right">{{size.0}}</td>
+	{% for count in size.1 %}<td style="text-align: right">{{count}}</td>{% endfor %}
+	<td style="text-align: right"><b>{{size.2}}</b></td>
+</tr>
+{% endfor %}
+</table>
+<p><small>Fx betyder "4" i første kolonne og "6" under et produkt, at produktet 6 gange er købt 4 ad gangen.</small></p>
+{% else %}
+<p>Ingen salg af de valgte produkter i perioden.</p>
+{% endif %}
 {% endif %}
 </div>
 {% endblock %}
