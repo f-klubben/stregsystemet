@@ -1039,3 +1039,66 @@ class Theme(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+class VippsPayout(BaseModel):
+    """
+    A payout from Vipps MobilePay to the bank account, and the Dinero voucher ("bilag")
+    created for it by the `createdineropayoutvouchers` management command.
+    """
+
+    PENDING = 'P'
+    CREATED = 'C'
+    BOOKED = 'B'
+    FAILED = 'F'
+    STATUS_CHOICES = (
+        (PENDING, 'Pending'),
+        (CREATED, 'Draft created in Dinero'),
+        (BOOKED, 'Booked in Dinero'),
+        (FAILED, 'Failed'),
+    )
+
+    psp_reference = models.CharField(max_length=64, unique=True)
+    ledger_date = models.DateField()
+    time = models.DateTimeField()
+    amount = models.BigIntegerField(help_text="Paid out amount in øre (positive)")
+    status = models.CharField(max_length=1, choices=STATUS_CHOICES, default=PENDING)
+    dinero_voucher_guid = models.CharField(max_length=64, blank=True, default="")
+    dinero_timestamp = models.CharField(max_length=64, blank=True, default="")
+    error = models.TextField(blank=True, default="")
+
+    class Meta(BaseModel.Meta):
+        ordering = ["-ledger_date"]
+
+    def __str__(self):
+        return f"Vipps payout {self.ledger_date} {money(self.amount)} kr ({self.get_status_display()})"
+
+
+class VippsLedgerEntry(BaseModel):
+    """
+    A single entry of the Vipps MobilePay "funds" ledger (Report API). Entries are
+    grouped into the payout that settled them.
+    """
+
+    PAYOUT = 'payout-scheduled'
+    CAPTURE = 'capture'
+    REFUND = 'refund'
+    FEES_RETAINED = 'fees-retained'
+
+    ledger_date = models.DateField()
+    position = models.PositiveIntegerField(help_text="Order of the entry within its ledger date")
+    psp_reference = models.CharField(max_length=64)
+    entry_type = models.CharField(max_length=64)
+    time = models.DateTimeField()
+    amount = models.BigIntegerField(help_text="Amount in øre, negative when money leaves the Vipps balance")
+    balance_after = models.BigIntegerField()
+    payout = models.ForeignKey(VippsPayout, on_delete=models.SET_NULL, null=True, blank=True, related_name="entries")
+
+    class Meta(BaseModel.Meta):
+        ordering = ["ledger_date", "position"]
+        constraints = [
+            models.UniqueConstraint(fields=["ledger_date", "position"], name="unique_vipps_ledger_position"),
+        ]
+
+    def __str__(self):
+        return f"{self.ledger_date} #{self.position} {self.entry_type} {self.amount}"
