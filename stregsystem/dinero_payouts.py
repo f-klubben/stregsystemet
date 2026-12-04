@@ -82,6 +82,7 @@ def store_ledger_date(ledger_date: date, items: list) -> list:
             ledger_date=entry.ledger_date,
             time=entry.time,
             amount=-entry.amount,
+            bank_reference=item.get('reference') or '',
         )
         # Everything up to and including the payout entry, not yet settled by an earlier payout.
         VippsLedgerEntry.objects.filter(payout__isnull=True).filter(
@@ -162,7 +163,10 @@ def build_voucher_lines(payout: VippsPayout, accounts: dict, vat_codes: Optional
         else:
             add_line(f"MobilePay {entry_type} ({n} stk)", 'clearing', 'other', total)
 
-    add_line(f"MobilePay udbetaling {payout.ledger_date.isoformat()}", 'bank', 'clearing', payout.amount)
+    description = f"MobilePay udbetaling {payout.ledger_date.isoformat()}"
+    if payout.bank_reference:
+        description += f" ({payout.bank_reference})"
+    add_line(description, 'bank', 'clearing', payout.amount)
     return lines
 
 

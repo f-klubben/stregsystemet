@@ -486,6 +486,7 @@ class VippsPayoutAdmin(admin.ModelAdmin):
         'ledger_date',
         'time',
         'amount',
+        'bank_reference',
         'dinero_voucher_guid',
         'dinero_timestamp',
         'error',

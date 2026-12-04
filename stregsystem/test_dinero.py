@@ -41,7 +41,7 @@ LEDGER = {
     ],
     date(2026, 11, 3): [
         entry('2026-11-03', 'fees-retained', -300, 19700, 'f1', hour=1),
-        entry('2026-11-03', 'payout-scheduled', -19700, 0, 'p1', hour=2),
+        dict(entry('2026-11-03', 'payout-scheduled', -19700, 0, 'p1', hour=2), reference='VIPPS 90601-1'),
         entry('2026-11-03', 'capture', 10000, 10000, 'c3', hour=9),
     ],
     date(2026, 11, 4): [
@@ -126,6 +126,7 @@ class DineroVoucherTests(TestCase):
             ],
         )
         self.assertIn('2 stk', lines[0]['Description'])
+        self.assertIn('VIPPS 90601-1', lines[-1]['Description'])
 
     def test_unknown_entry_type_goes_to_other_account(self):
         VippsLedgerEntry.objects.create(

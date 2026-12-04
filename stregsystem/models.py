@@ -1062,6 +1062,9 @@ class VippsPayout(BaseModel):
     ledger_date = models.DateField()
     time = models.DateTimeField()
     amount = models.BigIntegerField(help_text="Paid out amount in øre (positive)")
+    bank_reference = models.CharField(
+        max_length=128, blank=True, default="", help_text="Text on the bank transfer (DK/FI payouts)"
+    )
     status = models.CharField(max_length=1, choices=STATUS_CHOICES, default=PENDING)
     dinero_voucher_guid = models.CharField(max_length=64, blank=True, default="")
     dinero_timestamp = models.CharField(max_length=64, blank=True, default="")

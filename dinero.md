@@ -15,6 +15,12 @@ Vipps MobilePay has no webhook for payouts, so the command reads the Report API 
 | other/unknown    | `other` ↔ `clearing` (depending on sign) | |
 | payout           | `bank`     | `clearing` |
 
+Vipps MobilePay has no webhook or endpoint for payouts ("There is currently no endpoint to report on
+payouts" — Report API settlement docs; the Webhooks API only has ePayment/Recurring/Login/QR/Donations
+events), so the ledger is the only source. The payout line includes the text on the bank transfer
+(`reference`, DK/FI) so it can be matched in Dinero's bank reconciliation. Note that the voucher is
+dated on the day the payout is *scheduled*; the money typically arrives in the bank 1–2 days later.
+
 `clearing` is a balance account ("MobilePay tilgodehavende") which then always equals the money
 held at Vipps MobilePay.
 
