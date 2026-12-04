@@ -115,6 +115,39 @@ class AccountingAPI(object):
         return response.json()['items']
 
     @classmethod
+    def get_funds_report(cls, ledger_date: date) -> tuple:
+        """
+        Fetches the complete funds ledger for a ledger date, following pagination.
+        Unlike get_transactions_historic this respects 'tryLater', so callers can tell
+        whether the ledger date is closed (complete) yet.
+        :param ledger_date: The ledger date to fetch.
+        :return: (items, try_later). When try_later is True the date is not closed and items is incomplete.
+        """
+        cls.__refresh_expired_token()
+
+        url = f"{cls.api_endpoint}/report/v2/ledgers/{cls.tokens['ledger_id']}/funds/dates/{ledger_date.isoformat()}"
+        headers = {
+            'authorization': 'Bearer {}'.format(cls.tokens['access_token']),
+        }
+
+        items = []
+        cursor = None
+        while True:
+            params = {'cursor': cursor} if cursor else {}
+            response = requests.get(url, params=params, headers=headers, timeout=30)
+            response.raise_for_status()
+            body = response.json()
+
+            if str(body.get('tryLater', False)).lower() == 'true':
+                return items, True
+
+            items.extend(body.get('items', []))
+
+            cursor = body.get('cursor')
+            if not body.get('hasMore') or not cursor:
+                return items, False
+
+    @classmethod
     def fetch_report_by_feed(cls, cursor: str):
         url = f"{cls.api_endpoint}/report/v2/ledgers/{cls.tokens['ledger_id']}/funds/feed"
 

@@ -21,6 +21,8 @@ from stregsystem.models import (
     Theme,
     ProductNote,
     Intent,
+    VippsPayout,
+    VippsLedgerEntry,
 )
 from stregsystem.templatetags.stregsystem_extras import money
 from stregsystem.utils import (
@@ -465,6 +467,56 @@ class IntentAdmin(BaseAdmin):
         ] + super()._get_fields_to_display()
 
 
+class VippsLedgerEntryInline(admin.TabularInline):
+    model = VippsLedgerEntry
+    fields = ('ledger_date', 'time', 'entry_type', 'amount', 'psp_reference')
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class VippsPayoutAdmin(admin.ModelAdmin):
+    list_display = ('ledger_date', 'amount_dkk', 'status', 'dinero_voucher_guid', 'psp_reference')
+    list_filter = ('status',)
+    readonly_fields = (
+        'psp_reference',
+        'ledger_date',
+        'time',
+        'amount',
+        'bank_reference',
+        'dinero_voucher_guid',
+        'dinero_timestamp',
+        'error',
+    )
+    inlines = [VippsLedgerEntryInline]
+    actions = ['retry_dinero']
+
+    @admin.display(description='Amount (kr)')
+    def amount_dkk(self, obj):
+        return money(obj.amount)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description="Retry creating Dinero voucher")
+    def retry_dinero(self, request, queryset):
+        from stregsystem.dinero_api import DineroAPI
+        from stregsystem.dinero_payouts import push_payout
+
+        try:
+            dinero = DineroAPI()
+        except Exception as e:
+            self.message_user(request, f"Dinero is not configured: {e}", messages.ERROR)
+            return
+        for payout in queryset.exclude(status=VippsPayout.BOOKED):
+            push_payout(payout, dinero)
+            level = messages.ERROR if payout.status == VippsPayout.FAILED else messages.SUCCESS
+            self.message_user(request, f"{payout}: {payout.error or payout.dinero_voucher_guid}", level)
+
+
 admin.site.register(LogEntry, LogEntryAdmin)
 admin.site.register(Sale, SaleAdmin)
 admin.site.register(Member, MemberAdmin)
@@ -479,3 +531,4 @@ admin.site.register(PendingSignup)
 admin.site.register(Theme, ThemeAdmin)
 admin.site.register(ProductNote, ProductNoteAdmin)
 admin.site.register(Intent, IntentAdmin)
+admin.site.register(VippsPayout, VippsPayoutAdmin)

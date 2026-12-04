@@ -1,0 +1,21 @@
+{
+  "client_id": "isv_example_client_id",
+  "client_secret": "example-client-secret",
+  "organization_id": "123456",
+  "tenant_id": "",
+  "auto_book": false,
+  "accounts": {
+    "bank": 55000,
+    "clearing": 58100,
+    "deposits": 1000,
+    "fees": 7220,
+    "other": 7220
+  },
+  "vat_codes": {
+    "bank": "none",
+    "clearing": "none",
+    "deposits": "none",
+    "fees": "none",
+    "other": "none"
+  }
+}
