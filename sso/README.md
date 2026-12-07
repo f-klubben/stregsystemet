@@ -56,12 +56,11 @@ If you decide on authorization code or device authorization, then this guide is 
 ### 2. Insert SSO button in your app
 If you're using something other than HTML/CSS, then you'll need to recreate the buttons manually.
 
-Put SSO buttons (html and stylesheet) in your application. Located at `misc/sso-buttons/buttons.html`.
-Both example buttons start the same `openid groups` flow. The second button is
-only an alternative label for sites that present a volunteer/admin entry point;
-the service must decide access from the returned `groups` claim. It does not
-request extra privileges. Sites without such an entry point should use only the
-first button.
+Take the button markup and stylesheet from the F-klub design kit:
+<https://github.com/f-klubben/logo/tree/master/components/sso-buttons>. The kit owns the
+component, this document owns the flow. Both buttons start the same `openid groups` flow; the
+outline variant is only an alternative label for sites that present a volunteer/admin entry
+point, and the service must decide access from the returned `groups` claim.
 
 ### 3. Implement callback in your app
 
