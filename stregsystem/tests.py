@@ -1201,7 +1201,7 @@ class AdminOnboardingTests(TestCase):
         self.client.login(username="other", password="very_secure")
         response = self.client.get(reverse("admin_onboarding"))
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/admin/login?next=/admin/onboarding/")
+        self.assertEqual(response["Location"], "/admin/login/?next=/admin/onboarding/")
 
     def test_get_page_renders(self):
         self.client.login(username="staffer", password="very_secure")

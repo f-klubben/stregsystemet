@@ -654,7 +654,7 @@ def batch_payment(request):
 
 
 @staff_member_required()
-@permission_required("stregsystem.admin_onboarding")
+@permission_required("stregsystem.admin_onboarding", login_url="/admin/login/")
 def admin_onboarding(request):
     if request.method == "GET" and request.GET.get("member"):
         return _member_onboarding_status(request.GET["member"])
