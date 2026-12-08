@@ -1,12 +1,16 @@
+import base64
+import json
 import os
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from urllib.parse import parse_qs, quote, urlparse
 
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import override_settings, TestCase
 from django.urls import reverse
 from django.conf import settings
+from jwcrypto import jwk
 from oauth2_provider.models import Application
 
 from sso.auth_backends import PasswordlessMemberBackend
@@ -581,3 +585,240 @@ class AuthorizeViewTests(TestCase):
 
         self.assertTrue(validator.is_pkce_required(self.application.client_id, None))
         self.assertFalse(validator.is_pkce_required(confidential.client_id, None))
+
+
+class InactiveMemberLoginTests(BaseLoginTestCase):
+    def test_inactive_member_cannot_request_an_otp(self):
+        self.member.active = False
+        self.member.save()
+        response = self._post_stage1("jeff")
+        self.assertEqual(response.context["stage"], 1)
+        messages = [m.message for m in response.context["messages"]]
+        self.assertTrue(any("ikke længere aktiv" in m for m in messages))
+        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
+
+
+class UnknownStageTests(BaseLoginTestCase):
+    def test_non_numeric_stage_restarts_the_login(self):
+        response = self.client.post(self.login_url, {"stage": "abc", "username": "jeff"})
+        self.assertRedirects(response, self.login_url, fetch_redirect_response=False)
+        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
+
+
+class ScopeTests(TestCase):
+    def test_only_the_documented_scopes_are_advertised(self):
+        provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
+        with self.settings(OAUTH2_PROVIDER=provider_settings):
+            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
+        self.assertEqual(
+            set(response.json()["scopes_supported"]),
+            {"openid", "profile", "groups", "sales", "perform_sale"},
+        )
+
+
+class ManagementUrlTests(TestCase):
+    """The client and token management views belong in the admin, not in the provider."""
+
+    def test_management_views_are_not_routed(self):
+        for url in ("/o/applications/", "/o/applications/register/", "/o/authorized_tokens/"):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+
+class OIDCEnabledTestCase(TestCase):
+    """Turns OIDC on with a throwaway signing key for the duration of the class."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        key = jwk.JWK.generate(kty="RSA", size=2048)
+        cls.oidc_settings = override_settings(
+            OAUTH2_PROVIDER={
+                **settings.OAUTH2_PROVIDER,
+                "OIDC_ENABLED": True,
+                "OIDC_RSA_PRIVATE_KEY": key.export_to_pem(private_key=True, password=None).decode(),
+                # The server class is cached per view class, so rebuild it per request.
+                "ALWAYS_RELOAD_OAUTHLIB_CORE": True,
+            }
+        )
+        cls.oidc_settings.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.oidc_settings.disable()
+        super().tearDownClass()
+
+
+class ClientCredentialsScopeTests(OIDCEnabledTestCase):
+    def setUp(self):
+        self.application = Application.objects.create(
+            name="machine",
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_CLIENT_CREDENTIALS,
+            client_secret="secret",
+            algorithm=Application.RS256_ALGORITHM,
+        )
+
+    def _token(self, scope):
+        return self.client.post(
+            reverse("oauth2_provider:token"),
+            {
+                "grant_type": "client_credentials",
+                "client_id": self.application.client_id,
+                "client_secret": "secret",
+                "scope": scope,
+            },
+        )
+
+    def test_identity_scopes_are_rejected(self):
+        for scope in ("openid", "profile", "groups", "openid profile groups"):
+            response = self._token(scope)
+            self.assertEqual(response.status_code, 400, scope)
+            self.assertEqual(response.json()["error"], "invalid_scope", scope)
+
+    def test_api_scopes_are_granted(self):
+        response = self._token("perform_sale")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["scope"], "perform_sale")
+
+    def test_userinfo_rejects_a_token_without_a_member(self):
+        access_token = self._token("perform_sale").json()["access_token"]
+        response = self.client.get(reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {access_token}")
+        self.assertEqual(response.status_code, 401)
+
+
+def _jwt_claims(id_token):
+    payload = id_token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload))
+
+
+class ProviderFlowTestCase(OIDCEnabledTestCase):
+    """Drives the real authorize -> login -> consent -> token exchange."""
+
+    def setUp(self):
+        self.member = Member.objects.create(
+            username="jeff", firstname="jeff", lastname="jefferson", gender="M", email="jeff@example.com"
+        )
+        self.member.generate_companion_user()
+        self.user = self.member.paired_user
+        self.application = Application.objects.create(
+            name="Test client",
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="http://localhost/cb",
+            client_secret="secret",
+            algorithm=Application.RS256_ALGORITHM,
+        )
+
+    def _authorize_url(self, scope="openid profile groups"):
+        return (
+            f"{reverse('authorize')}?client_id={self.application.client_id}"
+            f"&response_type=code&scope={quote(scope)}&redirect_uri=http://localhost/cb&state=abc"
+        )
+
+    def _login(self, next_url):
+        self.client.post(reverse("sso_login"), {"stage": "1", "username": "jeff", "next": next_url})
+        otp = MemberOTPRequest.objects.get(member=self.member, is_valid=True).code
+        response = self.client.post(
+            reverse("sso_login"), {"stage": "2", "username": "jeff", "otp": f"F{otp}", "next": next_url}
+        )
+        self.assertEqual(response.status_code, 302, response)
+
+    def _mint(self, scope="openid profile groups"):
+        url = self._authorize_url(scope)
+        self._login(url)
+        granted = self.client.post(
+            url,
+            {
+                "client_id": self.application.client_id,
+                "redirect_uri": "http://localhost/cb",
+                "response_type": "code",
+                "state": "abc",
+                "scope": scope,
+                "allow": "Authorize",
+            },
+        )
+        code = parse_qs(urlparse(granted["Location"]).query)["code"][0]
+        response = self.client.post(
+            reverse("oauth2_provider:token"),
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": "http://localhost/cb",
+                "client_id": self.application.client_id,
+                "client_secret": "secret",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def _refresh(self, refresh_token):
+        return self.client.post(
+            reverse("oauth2_provider:token"),
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": self.application.client_id,
+                "client_secret": "secret",
+            },
+        )
+
+    def _deactivate_user(self):
+        user = User.objects.get(pk=self.user.pk)
+        user.is_active = False
+        user.save()
+
+
+class ProviderFlowTests(ProviderFlowTestCase):
+    def test_mints_an_id_token_for_the_member(self):
+        claims = _jwt_claims(self._mint()["id_token"])
+        self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["username"], "jeff")
+        self.assertEqual(claims["name"], "jeff jefferson")
+
+    def test_groups_claim_reaches_the_id_token(self):
+        self.user.groups.add(Group.objects.create(name="treo"))
+        self.assertEqual(_jwt_claims(self._mint()["id_token"])["groups"], ["treo"])
+
+    def test_access_token_answers_userinfo(self):
+        access_token = self._mint()["access_token"]
+        response = self.client.get(reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {access_token}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["username"], "jeff")
+
+    def test_refresh_grant_issues_a_new_access_token(self):
+        tokens = self._mint()
+        response = self._refresh(tokens["refresh_token"])
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access_token", response.json())
+
+
+class TokenEligibilityTests(ProviderFlowTestCase):
+    def test_inactive_member_cannot_authorize(self):
+        self.member.active = False
+        self.member.save()
+        self.client.force_login(self.user)
+        response = self.client.get(self._authorize_url())
+        self.assertTrue(response["Location"].startswith("/ffo/login/?next="))
+
+    def test_deactivated_user_cannot_refresh(self):
+        tokens = self._mint()
+        self._deactivate_user()
+        response = self._refresh(tokens["refresh_token"])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_grant")
+
+    def test_member_losing_eligibility_cannot_refresh(self):
+        tokens = self._mint()
+        self.member.signup_due_paid = False
+        self.member.save()
+        response = self._refresh(tokens["refresh_token"])
+        self.assertEqual(response.status_code, 400)
+
+    def test_deactivated_user_access_token_is_rejected(self):
+        tokens = self._mint()
+        self._deactivate_user()
+        response = self.client.get(
+            reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {tokens['access_token']}"
+        )
+        self.assertEqual(response.status_code, 401)
