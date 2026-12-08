@@ -84,6 +84,8 @@ class CustomLoginView(View):
         blocker = self._session_blocker(request)
         if blocker:
             messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
+        elif next == "/":
+            messages.warning(request, "Log ind for at fortsætte")
         else:
             messages.warning(request, f"Log ind for at fortsætte til {_describe_next(next)}")
         return render(request, self.template_name, locals())
