@@ -28,14 +28,17 @@ class AdminOnboardingMemberForm(forms.Form):
         required=False,
         label="Grupper",
     )
+    reset_password = forms.BooleanField(required=False, label="Ny adgangskode")
 
 
 class AdminOnboardingOptionsForm(forms.Form):
     groups = forms.ModelMultipleChoiceField(
         queryset=Group.objects.all(),
         widget=forms.CheckboxSelectMultiple,
+        required=False,
         label="Admin-grupper",
-        help_text="Medlemmerne bliver medlem af alle valgte grupper og får staff-adgang til admin.",
+        help_text="Medlemmerne får staff-adgang til admin og tilføjes de valgte grupper. "
+        "Grupper de allerede er i, fjernes ikke.",
     )
 
 

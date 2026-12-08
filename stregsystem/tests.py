@@ -19,6 +19,7 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
+from django.db import IntegrityError
 from django.forms import model_to_dict
 from django.test import TestCase
 from django.urls import reverse
@@ -1177,7 +1178,7 @@ class AdminOnboardingTests(TestCase):
         self.staff = User.objects.create_user("staffer", password="very_secure", is_staff=True)
         self.staff.user_permissions.add(Permission.objects.get(codename="admin_onboarding"))
 
-    def _post(self, members, groups=None, row_groups=None, usernames=None):
+    def _post(self, members, groups=None, row_groups=None, usernames=None, reset_passwords=None):
         self.client.login(username="staffer", password="very_secure")
         data = {
             "groups": [str(group.pk) for group in (groups if groups is not None else [self.group])],
@@ -1190,7 +1191,9 @@ class AdminOnboardingTests(TestCase):
             data[f"form-{i}-member"] = str(member.pk)
             data[f"form-{i}-groups"] = [str(group.pk) for group in (row_groups or {}).get(i, [])]
             data[f"form-{i}-username"] = (usernames or {}).get(i, "")
-        return self.client.post(reverse("admin_onboarding"), data)
+            if (reset_passwords or {}).get(i):
+                data[f"form-{i}-reset_password"] = "on"
+        return self.client.post(reverse("admin_onboarding"), data, follow=True)
 
     def test_requires_permission(self):
         response = self.client.get(reverse("admin_onboarding"))
@@ -1246,17 +1249,32 @@ class AdminOnboardingTests(TestCase):
         mock_mail.assert_not_called()
 
     @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
-    def test_existing_password_is_reset_and_emailed(self, mock_mail: MagicMock):
+    def test_existing_password_is_reset_when_asked(self, mock_mail: MagicMock):
         self.member.generate_companion_user()
         self.member.paired_user.set_password("old_password")
         self.member.paired_user.save()
 
-        self._post([self.member])
+        self._post([self.member], reset_passwords={0: True})
 
         self.member.refresh_from_db()
         _, _, password, _ = mock_mail.call_args[0]
         self.assertTrue(self.member.paired_user.check_password(password))
         self.assertFalse(self.member.paired_user.check_password("old_password"))
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_existing_password_is_kept_by_default(self, mock_mail: MagicMock):
+        self.member.generate_companion_user()
+        self.member.paired_user.set_password("old_password")
+        self.member.paired_user.save()
+
+        response = self._post([self.member])
+
+        self.member.refresh_from_db()
+        self.assertTrue(self.member.paired_user.check_password("old_password"))
+        mock_mail.assert_not_called()
+        self.assertEqual(response.context["results"][0]["mail"], "kept")
+        log_entry = LogEntry.objects.get(object_id=self.member.pk)
+        self.assertIn("kept existing password", log_entry.change_message)
 
     @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
     def test_row_groups_are_added_alongside_the_shared_groups(self, mock_mail: MagicMock):
@@ -1276,18 +1294,50 @@ class AdminOnboardingTests(TestCase):
             {
                 "member_username": "jeff",
                 "suggested_username": "jeff",
-                "paired_user": None,
-                "is_staff": False,
-                "groups": [],
+                "outcome": "Opretter ny bruger jeff · adgangskode sendes på mail",
+                "candidates": [],
             },
         )
 
         self.member.generate_companion_user()
-        self.member.paired_user.groups.add(self.group)
         response = self.client.get(reverse("admin_onboarding"), {"member": self.member.pk})
-        self.assertEqual(response.json()["paired_user"], f"auth_{self.member.pk}")
         self.assertEqual(response.json()["suggested_username"], "jeff")
-        self.assertEqual(response.json()["groups"], ["TREO"])
+        self.assertEqual(response.json()["outcome"], "Omdøber auth_1 til jeff · adgangskode sendes på mail")
+
+    def test_member_status_endpoint_offers_an_unlinked_user(self):
+        self.client.login(username="staffer", password="very_secure")
+        User.objects.create_user("jeff", password="very_secure", is_staff=True)
+
+        response = self.client.get(reverse("admin_onboarding"), {"member": self.member.pk})
+
+        self.assertEqual(response.json()["outcome"], "Linker til eksisterende bruger jeff")
+
+    def test_member_status_endpoint_follows_the_typed_username(self):
+        self.client.login(username="staffer", password="very_secure")
+        self.member.generate_companion_user()
+        User.objects.create_user("treo_jeff", password="very_secure")
+
+        response = self.client.get(reverse("admin_onboarding"), {"member": self.member.pk, "username": "treo_jeff"})
+
+        self.assertEqual(response.json()["outcome"], "Linker til eksisterende bruger treo_jeff · auth_1 slettes")
+
+    def test_member_status_endpoint_reports_when_a_password_is_resent(self):
+        self.client.login(username="staffer", password="very_secure")
+        self.member.generate_companion_user()
+        self.member.paired_user.set_password("old_password")
+        self.member.paired_user.save()
+
+        response = self.client.get(reverse("admin_onboarding"), {"member": self.member.pk, "reset": "1"})
+
+        self.assertEqual(response.json()["outcome"], "Omdøber auth_1 til jeff · ny adgangskode sendes på mail")
+
+    def test_member_status_endpoint_offers_a_candidate_for_a_renamed_legacy_user(self):
+        self.client.login(username="staffer", password="very_secure")
+        User.objects.create_user("krestenlaust", password="very_secure", is_staff=True, email=self.member.email)
+
+        response = self.client.get(reverse("admin_onboarding"), {"member": self.member.pk})
+
+        self.assertEqual(response.json()["candidates"], ["krestenlaust"])
 
     @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
     def test_custom_username_is_used_for_the_companion_user(self, mock_mail: MagicMock):
@@ -1299,23 +1349,57 @@ class AdminOnboardingTests(TestCase):
         self.assertEqual(mail_user.username, "treo_jeff")
 
     @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
-    def test_taken_username_is_rejected(self, mock_mail: MagicMock):
-        User.objects.create_user("treo_jeff", password="very_secure")
+    def test_existing_user_is_linked_and_keeps_its_password(self, mock_mail: MagicMock):
+        legacy = User.objects.create_user("treo_jeff", password="very_secure")
 
         response = self._post([self.member], usernames={0: "treo_jeff"})
 
-        self.assertContains(response, "allerede i brug")
         self.member.refresh_from_db()
-        self.assertIsNone(self.member.paired_user)
+        self.assertEqual(self.member.paired_user, legacy)
+        self.assertTrue(legacy.check_password("very_secure"))
+        self.assertTrue(response.context["results"][0]["linked"])
         mock_mail.assert_not_called()
+        User.objects.get(pk=legacy.pk)
 
     @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
-    def test_taken_member_username_is_rejected(self, mock_mail: MagicMock):
-        User.objects.create_user(self.member.username, password="very_secure")
+    def test_user_named_like_the_member_is_linked(self, mock_mail: MagicMock):
+        legacy = User.objects.create_user(self.member.username, password="very_secure", is_staff=True)
 
         response = self._post([self.member])
 
-        self.assertContains(response, "allerede i brug")
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.paired_user, legacy)
+        self.assertEqual(len(User.objects.filter(username="jeff")), 1)
+        self.assertEqual(response.context["results"][0]["username"], "jeff")
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_relinking_deletes_the_companion_user(self, mock_mail: MagicMock):
+        self.member.generate_companion_user()
+        companion = f"auth_{self.member.pk}"
+        legacy = User.objects.create_user("krestenlaust", password="very_secure", is_staff=True)
+
+        response = self._post([self.member], usernames={0: "krestenlaust"})
+
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.paired_user, legacy)
+        self.assertFalse(User.objects.filter(username=companion).exists())
+        self.assertEqual(response.context["results"][0]["removed_user"], companion)
+        self.assertContains(response, f"(slettede {companion})")
+        log_entry = LogEntry.objects.get(object_id=self.member.pk)
+        self.assertIn(f"removed {companion}", log_entry.change_message)
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_other_members_user_is_rejected(self, mock_mail: MagicMock):
+        other = Member.objects.create(
+            username="bob", firstname="bob", lastname="bob", gender="M", email="bob@example.com"
+        )
+        other.generate_companion_user()
+        other.paired_user.username = "treo_jeff"
+        other.paired_user.save()
+
+        response = self._post([self.member], usernames={0: "treo_jeff"})
+
+        self.assertContains(response, "tilhører et andet medlem")
         self.member.refresh_from_db()
         self.assertIsNone(self.member.paired_user)
         mock_mail.assert_not_called()
@@ -1327,7 +1411,7 @@ class AdminOnboardingTests(TestCase):
 
         response = self._post([self.member])
 
-        self.assertContains(response, "Ugyldige brugernavne")
+        self.assertContains(response, "Ugyldigt brugernavn: jeff!")
         self.member.refresh_from_db()
         self.assertIsNone(self.member.paired_user)
         mock_mail.assert_not_called()
@@ -1369,7 +1453,7 @@ class AdminOnboardingTests(TestCase):
 
         response = self._post([self.member, other], usernames={0: "Same", 1: "same"})
 
-        self.assertContains(response, "brugt på flere medlemmer")
+        self.assertContains(response, "bruges også på en anden række")
         self.member.refresh_from_db()
         other.refresh_from_db()
         self.assertIsNone(self.member.paired_user)
@@ -1403,6 +1487,103 @@ class AdminOnboardingTests(TestCase):
         self.assertContains(response, "(tidligere treo_jeff)")
         log_entry = LogEntry.objects.get(object_id=self.member.pk)
         self.assertIn("renamed from treo_jeff to jeffrey", log_entry.change_message)
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_linking_needs_no_member_email_and_keeps_the_users_address(self, mock_mail: MagicMock):
+        self.member.email = ""
+        self.member.save()
+        legacy = User.objects.create_user("treo_jeff", password="very_secure", email="treo@fklub.dk")
+
+        response = self._post([self.member], usernames={0: "treo_jeff"})
+
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.paired_user, legacy)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.email, "treo@fklub.dk")
+        self.assertEqual(response.context["results"][0]["mail"], "kept")
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_member_on_two_rows_is_rejected(self, mock_mail: MagicMock):
+        response = self._post([self.member, self.member])
+
+        self.assertContains(response, "står på flere rækker")
+        self.member.refresh_from_db()
+        self.assertIsNone(self.member.paired_user)
+        mock_mail.assert_not_called()
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_deliberate_old_user_is_kept_and_reported(self, mock_mail: MagicMock):
+        self.member.generate_companion_user()
+        self.member.paired_user.username = "treo_jeff"
+        self.member.paired_user.set_password("deliberate")
+        self.member.paired_user.save()
+        legacy = User.objects.create_user("krestenlaust", password="very_secure", is_staff=True)
+
+        response = self._post([self.member], usernames={0: "krestenlaust"})
+
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.paired_user, legacy)
+        self.assertTrue(User.objects.filter(username="treo_jeff").exists())
+        self.assertEqual(response.context["results"][0]["kept_user"], "treo_jeff")
+        self.assertContains(response, "(beholdt treo_jeff)")
+        log_entry = LogEntry.objects.get(object_id=self.member.pk)
+        self.assertIn("kept treo_jeff", log_entry.change_message)
+
+    def test_success_redirects_so_the_form_is_not_resubmitted(self):
+        self.client.login(username="staffer", password="very_secure")
+        response = self.client.post(
+            reverse("admin_onboarding"),
+            {
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "0",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-member": str(self.member.pk),
+                "form-0-username": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], reverse("admin_onboarding"))
+        self.assertEqual(LogEntry.objects.filter(object_id=self.member.pk).count(), 1)
+
+        page = self.client.get(reverse("admin_onboarding"))
+        self.assertEqual([row["member_username"] for row in page.context["results"]], ["jeff"])
+        self.assertIsNone(self.client.get(reverse("admin_onboarding")).context["results"])
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True, return_value=False)
+    def test_failed_mail_is_reported(self, mock_mail: MagicMock):
+        response = self._post([self.member])
+
+        self.assertEqual(response.context["results"][0]["mail"], "failed")
+        self.assertContains(response, "Kunne ikke sendes")
+        log_entry = LogEntry.objects.get(object_id=self.member.pk)
+        self.assertNotIn("emailed", log_entry.change_message)
+
+    @mock.patch("stregsystem.views.send_admin_onboarding_mail", autospec=True)
+    def test_database_error_rolls_the_whole_batch_back(self, mock_mail: MagicMock):
+        other = Member.objects.create(
+            username="bob", firstname="bob", lastname="bob", gender="M", email="bob@example.com"
+        )
+        original = stregsystem_views._onboard_admin
+        calls = []
+
+        def onboarding_then_failing(plan, request):
+            if calls:
+                raise IntegrityError("duplicate")
+            calls.append(plan)
+            return original(plan, request)
+
+        with mock.patch("stregsystem.views._onboard_admin", side_effect=onboarding_then_failing):
+            response = self._post([self.member, other])
+
+        self.assertContains(response, "Ingen ændringer blev gemt")
+        self.member.refresh_from_db()
+        other.refresh_from_db()
+        self.assertIsNone(self.member.paired_user)
+        self.assertIsNone(other.paired_user)
+        self.assertEqual(LogEntry.objects.count(), 0)
+        mock_mail.assert_not_called()
 
 
 class ProductActivatedListFilterTests(TestCase):

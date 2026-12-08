@@ -8,16 +8,17 @@
 {{ formset.media.css }}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.2.1/jquery.min.js"></script>
 <style>
-	#content-main { width: 800px; margin: auto; float: none; }
+	#content-main { width: 1000px; margin: auto; float: none; }
 	#onboardingform table { width: 100%; }
 	#onboardingform table select { width: 100%; }
 	#onboardingform table input[type=text] { width: 100%; }
-	#onboardingform col.member { width: 25%; }
-	#onboardingform col.username { width: 20%; }
-	#onboardingform col.user { width: 20%; }
-	#onboardingform col.groups { width: 25%; }
-	#onboardingform col.delete { width: 10%; }
-	#onboardingform td.delete { text-align: center; }
+	#onboardingform col.member { width: 21%; }
+	#onboardingform col.username { width: 17%; }
+	#onboardingform col.user { width: 24%; }
+	#onboardingform col.groups { width: 21%; }
+	#onboardingform col.reset { width: 10%; }
+	#onboardingform col.delete { width: 7%; }
+	#onboardingform td.reset, #onboardingform td.delete { text-align: center; }
 	#onboardingform td.user { color: #666; font-size: 0.9em; }
 	#onboardingform .option-row { margin-bottom: 15px; }
 	#onboardingform .option-row ul { list-style: none; margin: 5px 0; padding: 0; }
@@ -28,9 +29,8 @@
 {% block content %}
 <div id="content-main">
 	<h1>Onboarding af admins</h1>
-	<p>Vælg de medlemmer der skal have admin-adgang, og hvilke grupper de skal i. Hvert medlem får
-		straks en companion-bruger, staff-adgang til admin og de valgte grupper. Adgangskoden
-		genereres og sendes til medlemmets mailadresse.</p>
+	<p>Vælg medlemmerne og de grupper de skal i. Rækken viser hvad der sker med brugeren når du trykker
+		Onboard.</p>
 
 	{% if results %}
 	<div class="module">
@@ -46,10 +46,10 @@
 			</thead>
 			{% for result in results %}
 			<tr>
-				<td>{{ result.member.username }}</td>
-				<td>{{ result.user.username }}{% if result.previous_username %} (tidligere {{ result.previous_username }}){% endif %}</td>
+				<td>{{ result.member_username }}</td>
+				<td>{{ result.username }}{% if result.previous_username %} (tidligere {{ result.previous_username }}){% endif %}{% if result.linked %} (linket){% endif %}{% if result.removed_user %} (slettede {{ result.removed_user }}){% endif %}{% if result.kept_user %} (beholdt {{ result.kept_user }}){% endif %}</td>
 				<td>{{ result.groups|join:", " }}</td>
-				<td>Sendt til {{ result.member.email }}</td>
+				<td>{% if result.mail == "sent" %}Sendt til {{ result.email }}{% elif result.mail == "kept" %}Ikke ændret{% else %}Kunne ikke sendes: sæt "Ny adgangskode" og prøv igen{% endif %}</td>
 			</tr>
 			{% endfor %}
 		</table>
@@ -74,14 +74,16 @@
 				<col class="username"/>
 				<col class="user"/>
 				<col class="groups"/>
+				<col class="reset"/>
 				<col class="delete"/>
 			</colgroup>
 			<thead>
 				<tr>
 					<th>Medlem</th>
 					<th>Brugernavn</th>
-					<th>Nuværende bruger</th>
+					<th>Ved onboard</th>
 					<th>Grupper</th>
+					<th>Ny kode</th>
 					<th></th>
 				</tr>
 			</thead>
@@ -92,6 +94,7 @@
 					<td>{{ form.username }}{{ form.username.errors }}</td>
 					<td class="user"></td>
 					<td>{{ form.groups }}{{ form.groups.errors }}</td>
+					<td class="reset">{{ form.reset_password }}</td>
 					<td class="delete">{{ form.DELETE }}</td>
 				</tr>
 				{% endfor %}
@@ -101,6 +104,7 @@
 					<td>{{ form.username }}{{ form.username.errors }}</td>
 					<td class="user"></td>
 					<td>{{ form.groups }}{{ form.groups.errors }}</td>
+					<td class="reset">{{ form.reset_password }}</td>
 					<td class="delete">{{ form.DELETE }}</td>
 				</tr>
 				{% endwith %}
@@ -121,7 +125,7 @@
 		});
 	}
 
-	function updateUserCell(row) {
+	function updateUserCell(row, useSuggestion) {
 		const cell = row.find('td.user');
 		const input = row.find('input[name$="-username"]');
 		const memberId = row.find('select.django-select2').val();
@@ -130,29 +134,42 @@
 			input.attr('placeholder', 'medlemmets brugernavn');
 			return;
 		}
-		fetch('?member=' + encodeURIComponent(memberId), { credentials: 'same-origin' })
+		const reset = row.find('input[name$="reset_password"]').is(':checked');
+		const typed = useSuggestion ? '' : (input.val() || '');
+		const url = '?member=' + encodeURIComponent(memberId)
+			+ '&username=' + encodeURIComponent(typed)
+			+ (reset ? '&reset=1' : '');
+		fetch(url, { credentials: 'same-origin' })
 			.then((response) => (response.ok ? response.json() : null))
 			.then((data) => {
 				if (!data) return;
-				input.attr('placeholder', data.suggested_username);
-				if (!data.paired_user) {
-					cell.text('Nej');
-					return;
-				}
-				let text = data.paired_user + (data.is_staff ? ' (staff)' : '');
-				if (data.groups.length) text += ' – ' + data.groups.join(', ');
+				if (useSuggestion) input.val(data.suggested_username);
+				let text = data.outcome;
+				if (data.candidates.length) text += ' · mulige brugere: ' + data.candidates.join(', ');
 				cell.text(text);
 			});
 	}
 
 	function wireRow(row) {
 		initSelect2(row);
+		const input = row.find('input[name$="-username"]');
 		row.find('select.django-select2')
 			.off('.onboarding')
 			.on('change.onboarding', function () {
-				updateUserCell(row);
+				updateUserCell(row, true);
 			});
-		updateUserCell(row);
+		row.find('input[name$="reset_password"]')
+			.off('.onboarding')
+			.on('change.onboarding', function () {
+				updateUserCell(row, false);
+			});
+		input.off('.onboarding').on('input.onboarding', function () {
+			clearTimeout(input.data('statusTimer'));
+			input.data('statusTimer', setTimeout(function () {
+				updateUserCell(row, false);
+			}, 300));
+		});
+		updateUserCell(row, !input.val());
 	}
 
 	$(function () {
