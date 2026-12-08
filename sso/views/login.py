@@ -28,6 +28,14 @@ def _send_otp_email(member: Member, otp: str, redirect_url: str) -> None:
     send_fcode_mail(member, full_code, redirect_url)
 
 
+SSO_BLOCKED_MESSAGES = {
+    "email": "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "signup_due_paid": "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "signup_approved": "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "unlinked": "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk",
+}
+
+
 def _get_client_from_next(next_url: str) -> Optional[Application]:
     parsed = urlparse(next_url)
     params = parse_qs(parsed.query)
@@ -63,10 +71,21 @@ class CustomLoginView(View):
             return next_url
         return "/"
 
+    def _session_blocker(self, request):
+        if not request.user.is_authenticated:
+            return None
+
+        member = Member.for_user(request.user)
+        return "unlinked" if member is None else member.sso_blocker()
+
     def get(self, request):
         stage = 1
         next = self._get_next(request)
-        messages.warning(request, f"Log ind for at fortsætte til {_describe_next(next)}")
+        blocker = self._session_blocker(request)
+        if blocker:
+            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
+        else:
+            messages.warning(request, f"Log ind for at fortsætte til {_describe_next(next)}")
         return render(request, self.template_name, locals())
 
     def post(self, request):
@@ -87,21 +106,15 @@ class CustomLoginView(View):
             return render(request, self.template_name, locals())
 
         if not member.email:
-            messages.error(request, "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp")
+            messages.error(request, SSO_BLOCKED_MESSAGES["email"])
             return render(request, self.template_name, locals())
 
         if not member.signup_due_paid:
-            messages.error(
-                request,
-                "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
-            )
+            messages.error(request, SSO_BLOCKED_MESSAGES["signup_due_paid"])
             return render(request, self.template_name, locals())
 
         if not member.signup_approved():
-            messages.error(
-                request,
-                "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
-            )
+            messages.error(request, SSO_BLOCKED_MESSAGES["signup_approved"])
             return render(request, self.template_name, locals())
 
         masked_email = member.masked_email

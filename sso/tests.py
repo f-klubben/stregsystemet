@@ -474,6 +474,81 @@ class AdminLoginTests(TestCase):
         self.assertEqual(self.client.get(self.admin_url).status_code, 302)
 
 
+class SessionWithoutMemberTests(TestCase):
+    """A Django session with no Member behind it must not become an SSO identity."""
+
+    def setUp(self):
+        self.application = Application.objects.create(
+            name="client",
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="http://localhost/cb",
+            client_secret="secret",
+        )
+        self.staff = User.objects.create_user(username="treo", password="secret", is_staff=True)
+
+    def _authorize_url(self):
+        return (
+            f"{reverse('authorize')}?client_id={self.application.client_id}"
+            "&response_type=code&scope=openid&redirect_uri=http://localhost/cb&state=abc"
+        )
+
+    def _messages(self, url=reverse("sso_login")):
+        response = self.client.get(url)
+        return [m.message for m in response.context["messages"]]
+
+    def test_session_without_member_is_sent_to_the_ffo_login(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(self._authorize_url())
+
+        self.assertTrue(response["Location"].startswith("/ffo/login/?next="))
+
+    def test_denied_session_is_not_logged_out(self):
+        self.client.force_login(self.staff)
+        self.client.get(self._authorize_url())
+
+        self.assertEqual(int(self.client.session["_auth_user_id"]), self.staff.pk)
+
+    def test_ffo_login_explains_the_missing_member_link(self):
+        self.client.force_login(self.staff)
+
+        messages = self._messages()
+
+        self.assertTrue(any("koblet til en stregbruger" in message for message in messages))
+        self.assertFalse(any("fortsætte" in message for message in messages))
+
+    def test_member_with_pending_signup_is_sent_to_the_ffo_login(self):
+        member = Member.objects.create(username="jeff", email="jeff@example.com")
+        PendingSignup.objects.create(member=member)
+        member.generate_companion_user()
+        self.client.force_login(member.paired_user)
+
+        response = self.client.get(self._authorize_url())
+
+        self.assertTrue(response["Location"].startswith("/ffo/login/?next="))
+
+    def test_ffo_login_explains_the_pending_signup(self):
+        member = Member.objects.create(username="jeff", email="jeff@example.com")
+        PendingSignup.objects.create(member=member)
+        member.generate_companion_user()
+        self.client.force_login(member.paired_user)
+
+        messages = self._messages()
+
+        self.assertTrue(any("godkendt" in message for message in messages))
+
+    def test_eligible_member_reaches_consent(self):
+        member = Member.objects.create(username="jeff", email="jeff@example.com")
+        member.generate_companion_user()
+        self.client.force_login(member.paired_user)
+
+        response = self.client.get(self._authorize_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="allow"')
+
+
 class AuthorizeViewTests(TestCase):
     """Authorization requests must land on the FFO login, not the admin login."""
 

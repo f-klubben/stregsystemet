@@ -1,5 +1,7 @@
 from oauth2_provider.oauth2_validators import OAuth2Validator
 
+from stregsystem.models import Member
+
 
 class StregsystemOAuth2Validator(OAuth2Validator):
     # Claims are only emitted when the mapped scope was granted.
@@ -29,21 +31,14 @@ class StregsystemOAuth2Validator(OAuth2Validator):
         claims = super().get_oidc_claims(token, token_handler, request)
         return {claim: value for claim, value in claims.items() if value is not None}
 
-    @staticmethod
-    def _member(user):
-        """The Member a companion user was created for, see Member.generate_companion_user."""
-        if user is None or not user.is_authenticated:
-            return None
-        return user.member_set.order_by("pk").first()
-
     @classmethod
     def _member_username(cls, user):
-        member = cls._member(user)
+        member = Member.for_user(user)
         return member.username if member is not None else None
 
     @classmethod
     def _member_name(cls, user):
-        member = cls._member(user)
+        member = Member.for_user(user)
         if member is None:
             return None
         return f"{member.firstname} {member.lastname}".strip()
