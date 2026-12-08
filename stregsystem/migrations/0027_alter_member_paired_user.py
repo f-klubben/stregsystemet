@@ -5,6 +5,17 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
+def unlink_duplicate_paired_users(apps, schema_editor):
+    Member = apps.get_model('stregsystem', 'Member')
+    seen = set()
+    for member in Member.objects.filter(paired_user__isnull=False).order_by('pk'):
+        if member.paired_user_id in seen:
+            member.paired_user_id = None
+            member.save(update_fields=['paired_user_id'])
+        else:
+            seen.add(member.paired_user_id)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -13,6 +24,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(unlink_duplicate_paired_users, migrations.RunPython.noop),
         migrations.AlterField(
             model_name='member',
             name='paired_user',
