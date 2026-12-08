@@ -1,6 +1,11 @@
+from typing import Optional
+from urllib.parse import urlparse, parse_qs
+from oauth2_provider.models import Application
+
 from django.contrib.auth import login, authenticate
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.conf import settings
 
@@ -23,18 +28,75 @@ def _send_otp_email(member: Member, otp: str, redirect_url: str) -> None:
     send_fcode_mail(member, full_code, redirect_url)
 
 
+SSO_BLOCKED_MESSAGES = {
+    "inactive": "Din stregbruger er ikke længere aktiv. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "email": "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "signup_due_paid": "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "signup_approved": "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
+    "unlinked": "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk",
+}
+
+
+def _get_client_from_next(next_url: str) -> Optional[Application]:
+    parsed = urlparse(next_url)
+    params = parse_qs(parsed.query)
+    client_id = params.get("client_id", [None])[0]
+
+    if not client_id:
+        return None
+
+    try:
+        return Application.objects.get(client_id=client_id)
+    except Application.DoesNotExist:
+        return None
+
+
+def _describe_next(next_url: str) -> str:
+    client = _get_client_from_next(next_url)
+    if client is not None:
+        return client.name
+    parsed = urlparse(next_url)
+    return f"{parsed.netloc}{parsed.path}"
+
+
 class CustomLoginView(View):
     template_name = "modal/login.html"
 
+    def _get_next(self, request):
+        next_url = request.GET.get("next") or request.POST.get("next", "/")
+        if url_has_allowed_host_and_scheme(
+            next_url,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return next_url
+        return "/"
+
+    def _session_blocker(self, request):
+        if not request.user.is_authenticated:
+            return None
+
+        member = Member.for_user(request.user)
+        return "unlinked" if member is None else member.sso_blocker()
+
     def get(self, request):
         stage = 1
-        next = request.GET.get("next") or request.POST.get("next", "/")
-        messages.info(request, "Log ind for at fortsætte")
+        next = self._get_next(request)
+        blocker = self._session_blocker(request)
+        if blocker:
+            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
+        elif next == "/":
+            messages.warning(request, "Log ind for at fortsætte")
+        else:
+            messages.warning(request, f"Log ind for at fortsætte til {_describe_next(next)}")
         return render(request, self.template_name, locals())
 
     def post(self, request):
-        stage = int(request.POST.get("stage", "1"))
-        next = request.GET.get("next") or request.POST.get("next", "/")
+        stage = request.POST.get("stage", "1")
+        if stage not in ("1", "2"):
+            return redirect("sso_login")
+        stage = int(stage)
+        next = self._get_next(request)
         username = request.POST.get("username", "").strip()
 
         if not username:
@@ -49,8 +111,9 @@ class CustomLoginView(View):
                 return redirect("sso_login")
             return render(request, self.template_name, locals())
 
-        if not member.email:
-            messages.error(request, "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp")
+        blocker = member.sso_blocker()
+        if blocker:
+            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
             return render(request, self.template_name, locals())
 
         masked_email = member.masked_email
@@ -59,7 +122,7 @@ class CustomLoginView(View):
 
         if stage == 1:  # Generate and send OTP
             otp = _issue_otp(member)
-            _send_otp_email(member, otp, next)
+            _send_otp_email(member, otp, _describe_next(next))
 
             stage = 2
             messages.info(request, "En F-kode er blevet sendt til din mailadresse")
@@ -67,6 +130,9 @@ class CustomLoginView(View):
 
         if stage == 2:  # Try to validate OTP
             otp = request.POST.get("otp", "")
+            # Fallback: combine individual otp_1 through otp_5 fields
+            if not otp:
+                otp = "".join(request.POST.get(f"otp_{i}", "") for i in range(1, MemberOTPRequest.OTP_DIGITS + 1))
 
             user = authenticate(request, username=username, otp=otp)
 
@@ -77,7 +143,7 @@ class CustomLoginView(View):
 
                 if otp_request is None or otp_request.failed_attempts >= settings.SSO_MAX_ATTEMPTS:
                     fresh_otp = _issue_otp(member)
-                    _send_otp_email(member, fresh_otp, next)
+                    _send_otp_email(member, fresh_otp, _describe_next(next))
                     messages.error(
                         request,
                         "For mange forkerte forsøg. Vi har sendt en ny F-kode",
@@ -87,7 +153,4 @@ class CustomLoginView(View):
                 return render(request, self.template_name, locals())
 
             login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")
-            return redirect(next or "index")
-
-        # Something has gone wrong, restart
-        return redirect("sso_login")
+            return redirect(next)

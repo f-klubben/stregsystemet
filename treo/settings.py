@@ -19,6 +19,7 @@ import sys
 import tomllib
 
 from django.conf.global_settings import DEFAULT_AUTO_FIELD
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +50,9 @@ PORT =
 NAME = db.sqlite3
 USER =
 PASSWORD =
+
+[oidc]
+ISS_ENDPOINT =
 
 [hostnames]
 2=127.0.0.1
@@ -111,6 +115,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'django.contrib.humanize',
     'sso',
+    'oauth2_provider',
     'debug_toolbar',
 ]
 
@@ -269,6 +274,36 @@ AUTHENTICATION_BACKENDS = [
     'sso.auth_backends.PasswordlessMemberBackend',
     'django.contrib.auth.backends.ModelBackend',  # keep for admin/superusers
 ]
+
+# openssl genrsa -out oidc.key 4096
+OIDC_RSA_PRIVATE_KEY = os.environ.get("OIDC_RSA_PRIVATE_KEY", None)
+if OIDC_RSA_PRIVATE_KEY is None:
+    oidc_key_path = os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE") or os.path.join(BASE_DIR, "oidc.key")
+    try:
+        with open(oidc_key_path, "r") as f:
+            OIDC_RSA_PRIVATE_KEY = f.read()
+    except FileNotFoundError:
+        # A missing oidc.key in the project root only disables OIDC, but an
+        # explicit path that does not exist is a deployment error.
+        if os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE"):
+            raise ImproperlyConfigured(f"OIDC_RSA_PRIVATE_KEY_FILE points at {oidc_key_path}, which does not exist")
+
+OAUTH2_PROVIDER = {
+    "OIDC_ENABLED": bool(OIDC_RSA_PRIVATE_KEY),
+    # The `iss` claim: the public origin clients are configured with. DOT derives
+    # `{host}/o` when it is empty, which no client pointing at the origin accepts.
+    "OIDC_ISS_ENDPOINT": cfg.get("oidc", "ISS_ENDPOINT"),
+    "OIDC_RSA_PRIVATE_KEY": OIDC_RSA_PRIVATE_KEY,
+    "OAUTH2_VALIDATOR_CLASS": "sso.oauth2_validators.StregsystemOAuth2Validator",
+    "SCOPES": {
+        "openid": "OpenID Connect",
+        # The identity claims are mapped to these scopes in sso/oauth2_validators.py
+        "profile": "Retrieve the member identity claims",
+        "groups": "Retrieve the groups the member belongs to",
+        "sales": "Retrieve the member's sale history",
+        "perform_sale": "Perform sales on behalf of the member",
+    },
+}
 
 global STREGSYSTEM_VERSION, STREGSYSTEM_API_VERSION
 

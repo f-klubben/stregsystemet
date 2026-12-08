@@ -4,7 +4,7 @@ import uuid
 from abc import abstractmethod
 from collections import Counter
 from email.utils import parseaddr
-from typing import List
+from typing import List, Optional
 
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE
 from django.contrib.auth.models import User
@@ -239,7 +239,7 @@ class Member(BaseModel):  # id automatisk...
     undo_count = models.IntegerField(default=0)  # for 'undos' i alt
     notes = models.TextField(blank=True)
     signup_due_paid = models.BooleanField(default=True)
-    paired_user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    paired_user = models.OneToOneField(User, null=True, blank=True, on_delete=models.SET_NULL)
 
     stregforbud_override = False
 
@@ -277,6 +277,24 @@ class Member(BaseModel):  # id automatisk...
             return True
 
         return pending_signup.status == ApprovalModel.APPROVED
+
+    def sso_blocker(self) -> Optional[str]:
+        """
+        :return: The reason this member cannot log in with SSO, or None if it can.
+        """
+        if not self.active:
+            return 'inactive'
+
+        if not self.email:
+            return 'email'
+
+        if not self.signup_due_paid:
+            return 'signup_due_paid'
+
+        if not self.signup_approved():
+            return 'signup_approved'
+
+        return None
 
     def trigger_welcome_mail(self):
         if not self.signup_due_paid:
@@ -409,6 +427,16 @@ class Member(BaseModel):  # id automatisk...
             return self.payment_set.order_by('-timestamp')[0]
         except IndexError:
             return None
+
+    @classmethod
+    def for_user(cls, user) -> Optional['Member']:
+        """
+        :return: The member the companion user was created for, if any.
+        """
+        if user is None or not user.is_authenticated:
+            return None
+
+        return cls.objects.filter(paired_user=user).order_by('pk').first()
 
     @transaction.atomic
     def generate_companion_user(self):

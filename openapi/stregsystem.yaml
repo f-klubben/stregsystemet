@@ -252,6 +252,20 @@ paths:
         '400':
           $ref: '#/components/responses/Signup_BadResponse'
 components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://stregsystem.fklub.dk/o/authorize/
+          tokenUrl: https://stregsystem.fklub.dk/o/token/
+          refreshUrl: https://stregsystem.fklub.dk/o/token/
+          scopes:
+            openid: OpenID Connect
+            profile: Retrieve the member identity claims
+            groups: Retrieve the groups the member belongs to
+            sales: Retrieve the member's sale history
+            perform_sale: Perform sales on behalf of the member
   examples:
     MemberNotFoundExample:
       summary: Member does not exist
