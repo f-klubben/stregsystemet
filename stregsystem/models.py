@@ -411,7 +411,7 @@ class Member(BaseModel):  # id automatisk...
             return None
 
     @classmethod
-    def for_user(cls, user) -> Optional['Member']:
+    def from_user(cls, user) -> Optional['Member']:
         """
         :return: The member the companion user was created for, if any.
         """

@@ -55,12 +55,12 @@ class StregsystemOAuth2Validator(OAuth2Validator):
 
     @classmethod
     def _member_username(cls, user):
-        member = Member.for_user(user)
+        member = Member.from_user(user)
         return member.username if member is not None else None
 
     @classmethod
     def _member_name(cls, user):
-        member = Member.for_user(user)
+        member = Member.from_user(user)
         if member is None:
             return None
         return f"{member.firstname} {member.lastname}".strip()

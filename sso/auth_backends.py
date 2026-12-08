@@ -97,7 +97,7 @@ def user_sso_blocker(user) -> Optional[str]:
     if user is None or not user.is_authenticated:
         return None
 
-    member = Member.for_user(user)
+    member = Member.from_user(user)
     if member is None:
         return "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk"
 
