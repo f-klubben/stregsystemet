@@ -92,7 +92,10 @@ class CustomLoginView(View):
         return render(request, self.template_name, locals())
 
     def post(self, request):
-        stage = int(request.POST.get("stage", "1"))
+        stage = request.POST.get("stage", "1")
+        if stage not in ("1", "2"):
+            return redirect("sso_login")
+        stage = int(stage)
         next = self._get_next(request)
         username = request.POST.get("username", "").strip()
 
@@ -150,7 +153,4 @@ class CustomLoginView(View):
                 return render(request, self.template_name, locals())
 
             login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")
-            return redirect(next or "index")
-
-        # Something has gone wrong, restart
-        return redirect("sso_login")
+            return redirect(next)
