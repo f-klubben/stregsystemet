@@ -605,7 +605,7 @@ requires-dist = [
     { name = "debugpy", specifier = "==1.8.16" },
     { name = "django", specifier = "==4.1.13" },
     { name = "django-debug-toolbar", specifier = "==4.3.0" },
-    { name = "django-oauth-toolkit", specifier = ">=2.4.0" },
+    { name = "django-oauth-toolkit", specifier = "==2.4.0" },
     { name = "django-select2", specifier = "==8.2.3" },
     { name = "freezegun", specifier = "==1.5.1" },
     { name = "pillow", specifier = ">=12.2.0" },
