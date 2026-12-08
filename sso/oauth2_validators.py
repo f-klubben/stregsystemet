@@ -28,9 +28,10 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     def validate_bearer_token(self, token, scopes, request):
         if not super().validate_bearer_token(token, scopes, request):
             return False
-        # A protected resource answers about a member, so a token without one
-        # (client credentials) has nothing to say here.
-        return request.user is not None and self._member_may_use_sso(request.user)
+        if request.user is None:
+            # A client-credentials token has no member, so it may only carry API scopes.
+            return not self.IDENTITY_SCOPES.intersection(request.scopes)
+        return self._member_may_use_sso(request.user)
 
     def is_pkce_required(self, client_id, request):
         """PKCE only protects public clients; server-side clients never send a code_challenge."""

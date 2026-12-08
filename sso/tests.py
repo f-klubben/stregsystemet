@@ -680,6 +680,11 @@ class ClientCredentialsScopeTests(OIDCEnabledTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["scope"], "perform_sale")
 
+    def test_api_scope_token_passes_bearer_validation(self):
+        access_token = self._token("perform_sale").json()["access_token"]
+        validator = StregsystemOAuth2Validator()
+        self.assertTrue(validator.validate_bearer_token(access_token, ["perform_sale"], SimpleNamespace()))
+
     def test_userinfo_rejects_a_token_without_a_member(self):
         access_token = self._token("perform_sale").json()["access_token"]
         response = self.client.get(reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {access_token}")
@@ -822,3 +827,9 @@ class TokenEligibilityTests(ProviderFlowTestCase):
             reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {tokens['access_token']}"
         )
         self.assertEqual(response.status_code, 401)
+
+    def test_deactivated_member_api_token_is_rejected(self):
+        access_token = self._mint("perform_sale")["access_token"]
+        self._deactivate_user()
+        validator = StregsystemOAuth2Validator()
+        self.assertFalse(validator.validate_bearer_token(access_token, ["perform_sale"], SimpleNamespace()))
