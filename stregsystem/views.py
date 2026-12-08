@@ -321,7 +321,7 @@ def menu_userinfo_revoke(request, room_id, member_id):
     member = get_object_or_404(Member, pk=member_id, active=True)
     session_id = request.POST.get("session_id")
 
-    if session_id and member.paired_user:
+    if session_id and session_id.isdigit() and member.paired_user:
         refresh_token = RefreshToken.objects.filter(
             pk=session_id,
             user=member.paired_user,
