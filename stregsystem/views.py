@@ -29,7 +29,6 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django_select2 import forms as s2forms
-from django.views.decorators.http import require_POST
 from oauth2_provider.models import RefreshToken
 
 from stregreport.views import fjule_party
