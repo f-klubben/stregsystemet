@@ -122,7 +122,7 @@ class CustomLoginView(View):
 
         if stage == 1:  # Generate and send OTP
             otp = _issue_otp(member)
-            _send_otp_email(member, otp, next)
+            _send_otp_email(member, otp, _describe_next(next))
 
             stage = 2
             messages.info(request, "En F-kode er blevet sendt til din mailadresse")
@@ -143,7 +143,7 @@ class CustomLoginView(View):
 
                 if otp_request is None or otp_request.failed_attempts >= settings.SSO_MAX_ATTEMPTS:
                     fresh_otp = _issue_otp(member)
-                    _send_otp_email(member, fresh_otp, next)
+                    _send_otp_email(member, fresh_otp, _describe_next(next))
                     messages.error(
                         request,
                         "For mange forkerte forsøg. Vi har sendt en ny F-kode",
