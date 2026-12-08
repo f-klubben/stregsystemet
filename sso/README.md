@@ -4,17 +4,14 @@ Authenticate Members through proof-of-email via One-time password / Magic-link.
 
 ## Why?
 
-This provides a unified login experience for our Members and Volunteers across services,
-similar to how the tech giants do it (FFAANG: F-club, Facebook ... etc.).
+This provides a unified login experience for our Members and Volunteers across services.
 
 - Enables unrestricted publicly facing services without eroding Member-trust
 - Allows access to API endpoints outside whitelisted IP-ranges (AAU network)
-- Looks cool, and makes Members feel something familiar
+- F-Klub brand
 
 ## Scopes
-Scopes limit what a client may do. They are permissions requested by the
-client, not claims returned in the ID token. Every API scope must be enforced
-by its corresponding endpoint before that endpoint is considered protected.
+Scopes limit what a client may do. They are permissions requested by the client, not claims returned in the ID token. Every API scope must be enforced by its corresponding endpoint before that endpoint is considered protected.
 
 - `openid`: Required for OpenID Connect (ID token / userinfo).
 - `profile`: Adds the member's `username` and `name` claims.
@@ -22,22 +19,12 @@ by its corresponding endpoint before that endpoint is considered protected.
 - `sales`: Access to the member's sale history.
 - `perform_sale`: Perform sales on behalf of the member.
 
-At present, `openid`, `profile` and `groups` are implemented; a client that needs
-to identify the member must request `openid profile`. `sales` and
-`perform_sale` are reserved for the corresponding APIs and must not be
-presented as protecting those APIs until token and scope checks are added.
-The identity scopes need a member, so they are only granted to the
-authorization-code flow; a client-credentials client cannot request them.
+The identity scopes need a member, so they are only granted to the authorization-code flow; a client-credentials client cannot request them.
 
 ## How to set up
 
-In production, set `ISS_ENDPOINT` in the `[oidc]` section of `local.cfg` to the
-public HTTPS origin, for example `https://stregsystem.fklub.dk`; it is what the
-ID tokens carry as `iss`. Provide the signing key in `OIDC_RSA_PRIVATE_KEY`, or
-point `OIDC_RSA_PRIVATE_KEY_FILE` at a key file. For local development, `oidc.key`
-in the project root is used when neither is set. Generate it with
-`python manage.py generatekey`. Without a key, the project still runs, but its
-OpenID Connect endpoints are disabled.
+In production, set `ISS_ENDPOINT` in the `[oidc]` section of `local.cfg` to the public HTTPS origin, for example `https://stregsystem.fklub.dk`, it is what the ID tokens carry as `iss`. Provide the signing key in `OIDC_RSA_PRIVATE_KEY`, or point `OIDC_RSA_PRIVATE_KEY_FILE` at a key file.
+For local development, `oidc.key` in the project root is used when neither is set. Generate it with `python manage.py generatekey`. Without a key, the project still runs, but its OpenID Connect endpoints are disabled.
 
 ### 1. Figure out grant type (authorization flow) for your need
 
@@ -56,10 +43,9 @@ If you decide on authorization code or device authorization, then this guide is 
 If you're using something other than HTML/CSS, then you'll need to recreate the buttons manually.
 
 Take the button markup and stylesheet from the F-klub design kit:
-<https://github.com/f-klubben/logo/tree/master/components/sso-buttons>. The kit owns the
-component, this document owns the flow. Both buttons start the same `openid profile groups` flow; the
-outline variant is only an alternative label for sites that present a volunteer/admin entry
-point, and the service must decide access from the returned `groups` claim.
+<https://github.com/f-klubben/logo/tree/master/components/sso-buttons>.
+Both buttons start the same `openid profile groups` flow.
+The outline variant is only an alternative label for sites that present a volunteer/admin entry point, and the service must decide access from the returned `groups` claim.
 
 ### 3. Implement callback in your app
 
@@ -67,8 +53,7 @@ Your app is going to need a landing page to redirect to after the user authorize
 
 ### 4. Get API credentials
 
-Contact fit[at]fklub.dk to register an application, then we'll provide `client_id`, `client_secret`, etc.,
-and configure redirect URLs and more.
+Contact fit[at]fklub.dk to register an application, then we'll provide `client_id`, `client_secret`, etc., and configure redirect URLs and more.
 
 ### ?. Profit ???
 Now *our* users will be able to use your service, thank you!
