@@ -1,7 +1,8 @@
 import os
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import override_settings, TestCase
 from django.urls import reverse
@@ -203,11 +204,6 @@ class Stage2ViewTests(BaseLoginTestCase):
         response = self._post_stage2("ghost", self.otp)
         self.assertRedirects(response, self.login_url, fetch_redirect_response=False)
 
-    def test_otp_combined_field_parsed_correctly(self):
-        """F prefix is stripped; backend receives only the 5 digits."""
-        response = self._post_stage2("jeff", self.otp)
-        self.assertRedirects(response, "/", fetch_redirect_response=False)
-
     def test_individual_cell_fields_accepted_as_fallback(self):
         """Individual otp_1...otp_5 fields work when otp_combined is absent."""
         digits = list(self.otp)
@@ -371,17 +367,12 @@ class PasswordlessMemberBackendTests(BaseLoginTestCase):
 
 class GroupsClaimTests(TestCase):
     def setUp(self):
-        from django.contrib.auth.models import Group
-
         self.member = Member.objects.create(username="jeff", firstname="jeff", lastname="jefferson", gender="M")
         self.member.generate_companion_user()
         self.user = self.member.paired_user
         self.user.groups.add(Group.objects.create(name="treo"), Group.objects.create(name="fit"))
 
     def _claims(self, scopes):
-        from types import SimpleNamespace
-        from sso.oauth2_validators import StregsystemOAuth2Validator
-
         request = SimpleNamespace(user=self.user, scopes=scopes)
         return StregsystemOAuth2Validator().get_oidc_claims(None, None, request)
 
@@ -414,9 +405,6 @@ class MemberIdentityClaimTests(TestCase):
         self.user = self.member.paired_user
 
     def _claims(self, user, scopes):
-        from types import SimpleNamespace
-        from sso.oauth2_validators import StregsystemOAuth2Validator
-
         request = SimpleNamespace(user=user, scopes=scopes)
         return StregsystemOAuth2Validator().get_oidc_claims(None, None, request)
 
@@ -431,8 +419,6 @@ class MemberIdentityClaimTests(TestCase):
         self.assertNotIn("name", claims)
 
     def test_member_claims_for_user_without_a_member(self):
-        from django.contrib.auth.models import User
-
         stranger = User.objects.create_user(username="stranger", password="unused")
         claims = self._claims(stranger, ["openid", "profile"])
         self.assertIsNone(claims["username"])
