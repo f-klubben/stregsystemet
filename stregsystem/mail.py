@@ -35,7 +35,7 @@ def send_payment_mail(member, amount, mobilepay_comment):
 
 
 def send_admin_onboarding_mail(member, user, password, group_names):
-    send_template_mail(
+    return send_template_mail(
         member,
         "admin_onboarding.html",
         {
@@ -131,7 +131,7 @@ def send_template_mail(
     msg.attach(MIMEText(html, 'html'))
 
     if hasattr(settings, 'TEST_MODE'):
-        return
+        return True
 
     for name, attachment in attachments.items():
         attachment = MIMEApplication(attachment, Name=name)
@@ -143,3 +143,5 @@ def send_template_mail(
         smtpObj.sendmail('treo@fklub.dk', [member.email, *cc], msg.as_string())
     except Exception as e:
         logger.error(str(e))
+        return False
+    return True
