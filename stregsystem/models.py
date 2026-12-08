@@ -282,6 +282,9 @@ class Member(BaseModel):  # id automatisk...
         """
         :return: The reason this member cannot log in with SSO, or None if it can.
         """
+        if not self.active:
+            return 'inactive'
+
         if not self.email:
             return 'email'
 

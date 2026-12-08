@@ -20,6 +20,18 @@ class StregsystemOAuth2Validator(OAuth2Validator):
             return not self.IDENTITY_SCOPES.intersection(scopes)
         return True
 
+    def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
+        if not super().validate_refresh_token(refresh_token, client, request, *args, **kwargs):
+            return False
+        return self._member_may_use_sso(request.user)
+
+    def validate_bearer_token(self, token, scopes, request):
+        if not super().validate_bearer_token(token, scopes, request):
+            return False
+        # A protected resource answers about a member, so a token without one
+        # (client credentials) has nothing to say here.
+        return request.user is not None and self._member_may_use_sso(request.user)
+
     def is_pkce_required(self, client_id, request):
         """PKCE only protects public clients; server-side clients never send a code_challenge."""
         from oauth2_provider.models import get_application_model
@@ -52,3 +64,8 @@ class StregsystemOAuth2Validator(OAuth2Validator):
         if member is None:
             return None
         return f"{member.firstname} {member.lastname}".strip()
+
+    @staticmethod
+    def _member_may_use_sso(user) -> bool:
+        member = Member.for_user(user)
+        return user.is_active and member is not None and member.sso_blocker() is None

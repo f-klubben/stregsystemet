@@ -29,6 +29,7 @@ def _send_otp_email(member: Member, otp: str, redirect_url: str) -> None:
 
 
 SSO_BLOCKED_MESSAGES = {
+    "inactive": "Din stregbruger er ikke længere aktiv. Kontakt TREO'en på treo@fklub.dk for hjælp",
     "email": "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp",
     "signup_due_paid": "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
     "signup_approved": "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
@@ -107,16 +108,9 @@ class CustomLoginView(View):
                 return redirect("sso_login")
             return render(request, self.template_name, locals())
 
-        if not member.email:
-            messages.error(request, SSO_BLOCKED_MESSAGES["email"])
-            return render(request, self.template_name, locals())
-
-        if not member.signup_due_paid:
-            messages.error(request, SSO_BLOCKED_MESSAGES["signup_due_paid"])
-            return render(request, self.template_name, locals())
-
-        if not member.signup_approved():
-            messages.error(request, SSO_BLOCKED_MESSAGES["signup_approved"])
+        blocker = member.sso_blocker()
+        if blocker:
+            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
             return render(request, self.template_name, locals())
 
         masked_email = member.masked_email
