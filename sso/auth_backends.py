@@ -75,3 +75,30 @@ class PasswordlessMemberBackend:
 
     def get_user(self, user_id) -> Optional[User]:
         return User.objects.filter(pk=user_id, is_active=True).first()
+
+
+def sso_blocker(member: Member) -> Optional[str]:
+    if not member.active:
+        return "Din stregbruger er ikke længere aktiv. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.email:
+        return "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.signup_due_paid:
+        return "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.signup_approved():
+        return "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    return None
+
+
+def user_sso_blocker(user) -> Optional[str]:
+    if user is None or not user.is_authenticated:
+        return None
+
+    member = Member.for_user(user)
+    if member is None:
+        return "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk"
+
+    return sso_blocker(member)

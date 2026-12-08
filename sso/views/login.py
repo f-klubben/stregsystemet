@@ -9,7 +9,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.conf import settings
 
-from sso.auth_backends import PasswordlessMemberBackend
+from sso.auth_backends import PasswordlessMemberBackend, sso_blocker, user_sso_blocker
 from sso.models import MemberOTPRequest
 from sso.mail import send_fcode_mail
 from stregsystem.models import Member
@@ -26,15 +26,6 @@ def _send_otp_email(member: Member, otp: str, redirect_url: str) -> None:
     full_code = f"F-{otp}"
     print(f"Sent F-code: {full_code}")
     send_fcode_mail(member, full_code, redirect_url)
-
-
-SSO_BLOCKED_MESSAGES = {
-    "inactive": "Din stregbruger er ikke længere aktiv. Kontakt TREO'en på treo@fklub.dk for hjælp",
-    "email": "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp",
-    "signup_due_paid": "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
-    "signup_approved": "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
-    "unlinked": "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk",
-}
 
 
 def _get_client_from_next(next_url: str) -> Optional[Application]:
@@ -72,19 +63,12 @@ class CustomLoginView(View):
             return next_url
         return "/"
 
-    def _session_blocker(self, request):
-        if not request.user.is_authenticated:
-            return None
-
-        member = Member.for_user(request.user)
-        return "unlinked" if member is None else member.sso_blocker()
-
     def get(self, request):
         stage = 1
         next = self._get_next(request)
-        blocker = self._session_blocker(request)
+        blocker = user_sso_blocker(request.user)
         if blocker:
-            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
+            messages.error(request, blocker)
         elif next == "/":
             messages.warning(request, "Log ind for at fortsætte")
         else:
@@ -111,9 +95,9 @@ class CustomLoginView(View):
                 return redirect("sso_login")
             return render(request, self.template_name, locals())
 
-        blocker = member.sso_blocker()
+        blocker = sso_blocker(member)
         if blocker:
-            messages.error(request, SSO_BLOCKED_MESSAGES[blocker])
+            messages.error(request, blocker)
             return render(request, self.template_name, locals())
 
         masked_email = member.masked_email

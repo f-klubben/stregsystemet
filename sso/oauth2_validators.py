@@ -1,6 +1,7 @@
 from oauth2_provider.models import Application, get_application_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
 
+from sso.auth_backends import user_sso_blocker
 from stregsystem.models import Member
 
 
@@ -66,5 +67,4 @@ class StregsystemOAuth2Validator(OAuth2Validator):
 
     @staticmethod
     def _member_may_use_sso(user) -> bool:
-        member = Member.for_user(user)
-        return user.is_active and member is not None and member.sso_blocker() is None
+        return user.is_active and user.is_authenticated and user_sso_blocker(user) is None

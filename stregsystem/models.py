@@ -278,24 +278,6 @@ class Member(BaseModel):  # id automatisk...
 
         return pending_signup.status == ApprovalModel.APPROVED
 
-    def sso_blocker(self) -> Optional[str]:
-        """
-        :return: The reason this member cannot log in with SSO, or None if it can.
-        """
-        if not self.active:
-            return 'inactive'
-
-        if not self.email:
-            return 'email'
-
-        if not self.signup_due_paid:
-            return 'signup_due_paid'
-
-        if not self.signup_approved():
-            return 'signup_approved'
-
-        return None
-
     def trigger_welcome_mail(self):
         if not self.signup_due_paid:
             return
