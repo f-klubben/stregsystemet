@@ -82,6 +82,10 @@ with lib.types; {
             type = str;
             default = "";
         };
+        oidc.rsa_private_key_file = lib.mkOption {
+            type = str;
+            default = "";
+        };
         workingDirectory = lib.mkOption {
             type = str;
             default = "/var/run/stregsystemet";
@@ -170,6 +174,7 @@ with lib.types; {
                 serviceConfig = {
                     WorkingDirectory = "${cfg.workingDirectory}";
                     ExecStart = "${stregsystemet}/bin/stregsystemet runserver ${builtins.toString cfg.port}";
+                    Environment = ["OIDC_RSA_PRIVATE_KEY_FILE=${cfg.oidc.rsa_private_key_file}"];
                     Restart = "on-failure";
                 };
                 wantedBy = ["default.target"];

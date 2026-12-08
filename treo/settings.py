@@ -277,7 +277,7 @@ AUTHENTICATION_BACKENDS = [
 # openssl genrsa -out oidc.key 4096
 OIDC_RSA_PRIVATE_KEY = os.environ.get("OIDC_RSA_PRIVATE_KEY", None)
 if OIDC_RSA_PRIVATE_KEY is None:
-    oidc_key_path = os.path.join(BASE_DIR, "oidc.key")
+    oidc_key_path = os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE") or os.path.join(BASE_DIR, "oidc.key")
     if os.path.exists(oidc_key_path):
         with open(oidc_key_path, "r") as f:
             OIDC_RSA_PRIVATE_KEY = f.read()
