@@ -1,3 +1,4 @@
+from oauth2_provider.models import Application, get_application_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
 
 from stregsystem.models import Member
@@ -35,13 +36,10 @@ class StregsystemOAuth2Validator(OAuth2Validator):
 
     def is_pkce_required(self, client_id, request):
         """PKCE only protects public clients; server-side clients never send a code_challenge."""
-        from oauth2_provider.models import get_application_model
-
-        Application = get_application_model()
-        application = Application.objects.filter(client_id=client_id).first()
-        if application is None:
-            return True
-        return application.client_type == Application.CLIENT_PUBLIC
+        if not super().is_pkce_required(client_id, request):
+            return False
+        application = get_application_model().objects.filter(client_id=client_id).first()
+        return application is None or application.client_type == Application.CLIENT_PUBLIC
 
     def get_additional_claims(self):
         return {
