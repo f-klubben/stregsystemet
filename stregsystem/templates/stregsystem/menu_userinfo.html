@@ -65,12 +65,12 @@
    </div>
 
 
+   {% if session_list %}
    <br />
 
    <p><b>Aktive sessions:</b></p>
-      {% if session_list %}
 
-          <table class="default">
+   <table class="default">
       <tr>
          <th>Applikation</th>
          <th>Beføjelser</th>
@@ -90,10 +90,7 @@
          </tr>
       {% endfor %}
    </table>
-
-         {% else %}
-         Du har ingen sessions!
-      {% endif %}
+   {% endif %}
 
    <br />
 
