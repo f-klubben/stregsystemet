@@ -42,12 +42,16 @@ def _get_client_from_next(next_url: str) -> Optional[Application]:
         return None
 
 
+def _describe_next(next_url: str) -> str:
+    client = _get_client_from_next(next_url)
+    if client is not None:
+        return client.name
+    parsed = urlparse(next_url)
+    return f"{parsed.netloc}{parsed.path}"
+
+
 class CustomLoginView(View):
     template_name = "modal/login.html"
-
-    def _render(self, request, context):
-        messages.warning(request, f"Log ind for at fortsætte til {context['next']}")
-        return render(request, self.template_name, context)
 
     def _get_next(self, request):
         next_url = request.GET.get("next") or request.POST.get("next", "/")
@@ -62,7 +66,8 @@ class CustomLoginView(View):
     def get(self, request):
         stage = 1
         next = self._get_next(request)
-        return self._render(request, locals())
+        messages.warning(request, f"Log ind for at fortsætte til {_describe_next(next)}")
+        return render(request, self.template_name, locals())
 
     def post(self, request):
         stage = int(request.POST.get("stage", "1"))
@@ -71,7 +76,7 @@ class CustomLoginView(View):
 
         if not username:
             messages.error(request, "Indtast dit brugernavn")
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         try:
             member = Member.objects.get(username=username)
@@ -79,25 +84,25 @@ class CustomLoginView(View):
             messages.error(request, "Der findes ingen stregbruger med det navn")
             if stage == 2:
                 return redirect("sso_login")
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         if not member.email:
             messages.error(request, "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp")
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         if not member.signup_due_paid:
             messages.error(
                 request,
                 "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp",
             )
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         if not member.signup_approved():
             messages.error(
                 request,
                 "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp",
             )
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         masked_email = member.masked_email
         otp_ttl = settings.SSO_CODE_DURATION_MIN * 60
@@ -109,7 +114,7 @@ class CustomLoginView(View):
 
             stage = 2
             messages.info(request, "En F-kode er blevet sendt til din mailadresse")
-            return self._render(request, locals())
+            return render(request, self.template_name, locals())
 
         if stage == 2:  # Try to validate OTP
             otp = request.POST.get("otp", "")
@@ -133,7 +138,7 @@ class CustomLoginView(View):
                     )
                 else:
                     messages.error(request, "Forkert F-kode. Dobbelttjek mailen og forsøg igen")
-                return self._render(request, locals())
+                return render(request, self.template_name, locals())
 
             login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")
             return redirect(next or "index")
