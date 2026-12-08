@@ -264,6 +264,8 @@ components:
             openid: OpenID Connect
             profile: Retrieve the member identity claims
             groups: Retrieve the groups the member belongs to
+            sales: Retrieve the member's sale history
+            perform_sale: Perform sales on behalf of the member
     openId:
       type: openIdConnect
       openIdConnectUrl: https://stregsystem.fklub.dk/.well-known/openid-configuration

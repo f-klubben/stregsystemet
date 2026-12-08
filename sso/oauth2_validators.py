@@ -10,6 +10,16 @@ class StregsystemOAuth2Validator(OAuth2Validator):
         "username": "profile",
     }
 
+    # These describe a member, so they only make sense for a client acting as one.
+    IDENTITY_SCOPES = frozenset({"openid", "profile", "groups"})
+
+    def validate_scopes(self, client_id, scopes, client, request, *args, **kwargs):
+        if not super().validate_scopes(client_id, scopes, client, request, *args, **kwargs):
+            return False
+        if request.grant_type == "client_credentials":
+            return not self.IDENTITY_SCOPES.intersection(scopes)
+        return True
+
     def is_pkce_required(self, client_id, request):
         """PKCE only protects public clients; server-side clients never send a code_challenge."""
         from oauth2_provider.models import get_application_model

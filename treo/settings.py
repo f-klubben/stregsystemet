@@ -284,22 +284,18 @@ if OIDC_RSA_PRIVATE_KEY is None:
 
 OAUTH2_PROVIDER = {
     "OIDC_ENABLED": bool(OIDC_RSA_PRIVATE_KEY),
+    # The `iss` claim: the public origin clients are configured with. DOT derives
+    # `{host}/o` when it is empty, which no client pointing at the origin accepts.
     "OIDC_ISS_ENDPOINT": cfg.get("oidc", "ISS_ENDPOINT"),
     "OIDC_RSA_PRIVATE_KEY": OIDC_RSA_PRIVATE_KEY,
     "OAUTH2_VALIDATOR_CLASS": "sso.oauth2_validators.StregsystemOAuth2Validator",
     "SCOPES": {
         "openid": "OpenID Connect",
-        # The identity claims are mapped to this scope in sso/oauth2_validators.py
+        # The identity claims are mapped to these scopes in sso/oauth2_validators.py
         "profile": "Retrieve the member identity claims",
         "groups": "Retrieve the groups the member belongs to",
-        "member:balance": "Retrieve balance",
-        "member:active": "Retrieve active-status",
-        "member:sales": "Retrieve all sales made",
-        "member:id": "Retrieve ID",
-        "member:email": "Retrieve email",
-        "member:name": "Retrieve first- and last name",
-        "member:year": "Retrieve enrollment year",
-        "member:gender": "Retrieve gender",
+        "sales": "Retrieve the member's sale history",
+        "perform_sale": "Perform sales on behalf of the member",
     },
 }
 

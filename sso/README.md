@@ -19,19 +19,15 @@ by its corresponding endpoint before that endpoint is considered protected.
 - `openid`: Required for OpenID Connect (ID token / userinfo).
 - `profile`: Adds the member's `username` and `name` claims.
 - `groups`: Adds a `groups` claim listing the names of the member's groups.
-- `member:balance`: Access to the member balance endpoint.
-- `member:active`: Access to the member active-status endpoint.
-- `member:sales`: Access to the member sales endpoint.
-- `member:id`: Access to the member ID endpoint.
-- `member:email`: Access to the member e-mail endpoint.
-- `member:name`: Access to the member first- and last name endpoint.
-- `member:year`: Access to the member enrollment-year endpoint.
-- `member:gender`: Access to the member gender endpoint.
+- `sales`: Access to the member's sale history.
+- `perform_sale`: Perform sales on behalf of the member.
 
 At present, `openid`, `profile` and `groups` are implemented; a client that needs
-to identify the member must request `openid profile`. The `member:*` scopes are
-reserved for the corresponding APIs and must not be presented as protecting those
-APIs until token and scope checks are added.
+to identify the member must request `openid profile`. `sales` and
+`perform_sale` are reserved for the corresponding APIs and must not be
+presented as protecting those APIs until token and scope checks are added.
+The identity scopes need a member, so they are only granted to the
+authorization-code flow; a client-credentials client cannot request them.
 
 ## How to set up
 
