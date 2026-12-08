@@ -387,9 +387,13 @@ class GroupsClaimTests(TestCase):
     def test_groups_in_discovery_document(self):
         provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
         with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oidc-connect-discovery-info"))
+            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertIn("groups", response.json()["claims_supported"])
         self.assertIn("groups", response.json()["scopes_supported"])
+
+    def test_well_known_redirects_to_provider_document(self):
+        response = self.client.get("/.well-known/openid-configuration")
+        self.assertRedirects(response, "/o/.well-known/openid-configuration", fetch_redirect_response=False)
 
     def test_discovery_route_does_not_match_suffixes(self):
         response = self.client.get("/.well-known/openid-configuration-extra")
@@ -427,7 +431,7 @@ class MemberIdentityClaimTests(TestCase):
     def test_member_claims_in_discovery_document(self):
         provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
         with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oidc-connect-discovery-info"))
+            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertIn("username", response.json()["claims_supported"])
         self.assertIn("name", response.json()["claims_supported"])
 
@@ -438,7 +442,7 @@ class ProfileScopeTests(TestCase):
     def test_profile_scope_is_offered(self):
         provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
         with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oidc-connect-discovery-info"))
+            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertIn("profile", response.json()["scopes_supported"])
 
 
