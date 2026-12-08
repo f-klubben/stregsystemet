@@ -538,6 +538,9 @@ class UserInfoViewTests(TestCase):
         self.assertIsNotNone(refresh_token.revoked)
         self.assertFalse(AccessToken.objects.filter(pk=access_token.pk).exists())
 
+        page = self.client.get(userinfo_url)
+        self.assertNotContains(page, "Test app")
+
     # @INCOMPLETE: Strictly speaking there are two more variables here. Are
     # they actually necessary, since we don't allow people to go negative
     # anymore anyway? - Jesper 18/09-2017

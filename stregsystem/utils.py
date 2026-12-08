@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from stregsystem.models import Category, Member, Sale, Product
 
-from oauth2_provider.models import AccessToken, RefreshToken, Application
+from oauth2_provider.models import RefreshToken
 
 logger = logging.getLogger(__name__)
 
@@ -318,8 +318,4 @@ def get_user_oauth_sessions(user):
 
 
 def revoke_refresh_token(refresh_token):
-    refresh_token.revoked = timezone.now()
-    refresh_token.save(update_fields=["revoked"])
-
-    if refresh_token.access_token:
-        refresh_token.access_token.delete()
+    refresh_token.revoke()
