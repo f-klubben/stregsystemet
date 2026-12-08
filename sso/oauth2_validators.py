@@ -25,6 +25,10 @@ class StregsystemOAuth2Validator(OAuth2Validator):
             "name": lambda request: self._member_name(request.user),
         }
 
+    def get_oidc_claims(self, token, token_handler, request):
+        claims = super().get_oidc_claims(token, token_handler, request)
+        return {claim: value for claim, value in claims.items() if value is not None}
+
     @staticmethod
     def _member(user):
         """The Member a companion user was created for, see Member.generate_companion_user."""

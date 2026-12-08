@@ -421,8 +421,8 @@ class MemberIdentityClaimTests(TestCase):
     def test_member_claims_for_user_without_a_member(self):
         stranger = User.objects.create_user(username="stranger", password="unused")
         claims = self._claims(stranger, ["openid", "profile"])
-        self.assertIsNone(claims["username"])
-        self.assertIsNone(claims["name"])
+        self.assertNotIn("username", claims)
+        self.assertNotIn("name", claims)
 
     def test_member_claims_in_discovery_document(self):
         provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
