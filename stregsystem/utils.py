@@ -305,36 +305,21 @@ def get_member_rankings(member, from_date, to_date):
 
 
 def get_user_oauth_sessions(user):
-    tokens = RefreshToken.objects.filter(user=user, revoked__isnull=True).select_related("application")
+    tokens = RefreshToken.objects.filter(user=user, revoked__isnull=True).select_related("application", "access_token")
 
-    sessions = []
-
-    for t in tokens:
-        access_token = t.access_token
-        sessions.append(
-            {
-                "id": t.id,
-                "application": access_token.application.name if t.application else None,
-                "scope": access_token.scope if access_token else None,
-            }
-        )
-
-    return sessions
+    return [
+        {
+            "id": token.id,
+            "application": token.application.name if token.application else None,
+            "scope": token.access_token.scope if token.access_token else None,
+        }
+        for token in tokens
+    ]
 
 
 def revoke_refresh_token(refresh_token):
-    try:
-        rt = RefreshToken.objects.select_related("access_token").get(
-            id=refresh_token.pk,
-        )
+    refresh_token.revoked = timezone.now()
+    refresh_token.save(update_fields=["revoked"])
 
-        # mark refresh token revoked
-        rt.revoked = timezone.now()
-        rt.save(update_fields=["revoked"])
-
-        # remove access token if exists
-        if rt.access_token:
-            rt.access_token.delete()
-
-    except RefreshToken.DoesNotExist:
-        pass
+    if refresh_token.access_token:
+        refresh_token.access_token.delete()
