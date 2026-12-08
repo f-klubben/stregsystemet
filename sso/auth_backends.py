@@ -74,7 +74,4 @@ class PasswordlessMemberBackend:
         return member.paired_user
 
     def get_user(self, user_id) -> Optional[User]:
-        try:
-            return User.objects.get(pk=user_id)
-        except User.DoesNotExist:
-            return None
+        return User.objects.filter(pk=user_id, is_active=True).first()

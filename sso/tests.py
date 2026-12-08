@@ -360,6 +360,14 @@ class PasswordlessMemberBackendTests(BaseLoginTestCase):
         fetched = self.backend.get_user(user.pk)
         self.assertEqual(fetched, user)
 
+    def test_get_user_rejects_inactive_user(self):
+        self.member.generate_companion_user()
+        user = self.member.paired_user
+        user.is_active = False
+        user.save()
+
+        self.assertIsNone(self.backend.get_user(user.pk))
+
     def test_get_user_missing_returns_none(self):
         result = self.backend.get_user(99999)
         self.assertIsNone(result)
