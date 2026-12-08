@@ -260,7 +260,18 @@ components:
           authorizationUrl: https://stregsystem.fklub.dk/o/authorize/
           tokenUrl: https://stregsystem.fklub.dk/o/token/
           refreshUrl: https://stregsystem.fklub.dk/o/token/
-          scopes: {}
+          scopes:
+            openid: OpenID Connect
+            profile: Retrieve the member identity claims
+            groups: Retrieve the groups the member belongs to
+            member:balance: Retrieve balance
+            member:active: Retrieve active-status
+            member:sales: Retrieve all sales made
+            member:id: Retrieve ID
+            member:email: Retrieve email
+            member:name: Retrieve first- and last name
+            member:year: Retrieve enrollment year
+            member:gender: Retrieve gender
     openId:
       type: openIdConnect
       openIdConnectUrl: https://stregsystem.fklub.dk/.well-known/openid-configuration
