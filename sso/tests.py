@@ -6,9 +6,11 @@ from django.core.management import call_command
 from django.test import override_settings, TestCase
 from django.urls import reverse
 from django.conf import settings
+from oauth2_provider.models import Application
 
 from sso.auth_backends import PasswordlessMemberBackend
 from sso.models import MemberOTPRequest
+from sso.oauth2_validators import StregsystemOAuth2Validator
 from stregsystem.models import Member, PendingSignup
 
 
@@ -472,3 +474,37 @@ class AdminLoginTests(TestCase):
         member.generate_companion_user()
         self.client.force_login(member.paired_user)
         self.assertEqual(self.client.get(self.admin_url).status_code, 302)
+
+
+class AuthorizeViewTests(TestCase):
+    """Authorization requests must land on the FFO login, not the admin login."""
+
+    def setUp(self):
+        self.application = Application.objects.create(
+            name="client",
+            client_type=Application.CLIENT_PUBLIC,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="http://localhost/cb",
+        )
+
+    def _authorize_url(self):
+        return (
+            f"{reverse('authorize')}?client_id={self.application.client_id}"
+            "&response_type=code&scope=openid&redirect_uri=http://localhost/cb&state=abc"
+        )
+
+    def test_anonymous_authorize_redirects_to_ffo_login(self):
+        response = self.client.get(self._authorize_url())
+        self.assertTrue(response["Location"].startswith("/ffo/login/?next="))
+
+    def test_pkce_required_for_public_clients_only(self):
+        confidential = Application.objects.create(
+            name="server",
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="http://localhost/cb",
+        )
+        validator = StregsystemOAuth2Validator()
+
+        self.assertTrue(validator.is_pkce_required(self.application.client_id, None))
+        self.assertFalse(validator.is_pkce_required(confidential.client_id, None))
