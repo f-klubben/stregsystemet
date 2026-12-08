@@ -19,6 +19,7 @@ import sys
 import tomllib
 
 from django.conf.global_settings import DEFAULT_AUTO_FIELD
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -278,9 +279,14 @@ AUTHENTICATION_BACKENDS = [
 OIDC_RSA_PRIVATE_KEY = os.environ.get("OIDC_RSA_PRIVATE_KEY", None)
 if OIDC_RSA_PRIVATE_KEY is None:
     oidc_key_path = os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE") or os.path.join(BASE_DIR, "oidc.key")
-    if os.path.exists(oidc_key_path):
+    try:
         with open(oidc_key_path, "r") as f:
             OIDC_RSA_PRIVATE_KEY = f.read()
+    except FileNotFoundError:
+        # A missing oidc.key in the project root only disables OIDC, but an
+        # explicit path that does not exist is a deployment error.
+        if os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE"):
+            raise ImproperlyConfigured(f"OIDC_RSA_PRIVATE_KEY_FILE points at {oidc_key_path}, which does not exist")
 
 OAUTH2_PROVIDER = {
     "OIDC_ENABLED": bool(OIDC_RSA_PRIVATE_KEY),
