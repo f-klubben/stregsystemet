@@ -2771,7 +2771,7 @@ class AccessGateTests(TestCase):
         with mock.patch("stregsystem.utils.protected_resource", protected_resource):
             response = self._scoped_view()(self.factory.get("/", REMOTE_ADDR="203.0.113.7"))
 
-        self.assertEqual(response.content, b"member:balance")
+        self.assertEqual(response.content, b"sales")
 
     def test_onsite_or_scope_forbids_off_site_requests_without_oidc(self):
         with mock.patch("stregsystem.utils.protected_resource", None):
@@ -2789,7 +2789,7 @@ class AccessGateTests(TestCase):
 
         with mock.patch("stregsystem.utils.protected_resource", protected_resource):
             response = self._scope_only_view()(self.factory.get("/", REMOTE_ADDR="127.0.0.1"))
-        self.assertEqual(response.content, b"member:balance")
+        self.assertEqual(response.content, b"sales")
 
     def test_offsite_api_request_is_forbidden_without_a_token(self):
         response = self.client.get(
@@ -2798,14 +2798,14 @@ class AccessGateTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def _scoped_view(self):
-        @utils.onsite_or_scope("member:balance")
+        @utils.onsite_or_scope("sales")
         def view(request):
             return HttpResponse("served")
 
         return view
 
     def _scope_only_view(self):
-        @utils.scope_only("member:balance")
+        @utils.scope_only("sales")
         def view(request):
             return HttpResponse("served")
 
@@ -2816,20 +2816,20 @@ class ApiAccessTests(TestCase):
     """Every /api/ endpoint declares its access, since the proxy lets /api through from anywhere."""
 
     SCOPED = {
-        "api_member_info": ("member:read", stregsystem_views.get_member_info),
-        "api_member_balance": ("member:balance", stregsystem_views.get_member_balance),
-        "api_member_active": ("member:active", stregsystem_views.get_member_active),
-        "api_member_sales": ("member:sales", stregsystem_views.get_member_sales),
-        "api_member_id": ("member:id", stregsystem_views.get_member_id),
-        "api_payment_qr": ("member:payment", stregsystem_views.get_payment_qr),
-        "api_named_products": ("products:read", stregsystem_views.get_named_products),
-        "api_active_products": ("products:read", stregsystem_views.get_active_items),
-        "api_product_mappings": ("products:read", stregsystem_views.get_product_category_mappings),
-        "api_sale": ("sale:write", stregsystem_views.api_sale),
-        "api_sale_intent": ("intent:write", stregsystem_views.api_sale_intent),
-        "api_sale_intent_detailed_status": ("intent:read", stregsystem_views.api_sale_intent_detailed_status),
+        "api_member_info": ("profile", stregsystem_views.get_member_info),
+        "api_member_balance": ("profile", stregsystem_views.get_member_balance),
+        "api_member_active": ("profile", stregsystem_views.get_member_active),
+        "api_member_sales": ("sales", stregsystem_views.get_member_sales),
+        "api_member_id": ("profile", stregsystem_views.get_member_id),
+        "api_sale": ("perform_sale", stregsystem_views.api_sale),
     }
     ON_SITE_ONLY = {
+        "api_payment_qr": stregsystem_views.get_payment_qr,
+        "api_named_products": stregsystem_views.get_named_products,
+        "api_active_products": stregsystem_views.get_active_items,
+        "api_product_mappings": stregsystem_views.get_product_category_mappings,
+        "api_sale_intent": stregsystem_views.api_sale_intent,
+        "api_sale_intent_detailed_status": stregsystem_views.api_sale_intent_detailed_status,
         "api_signup": stregsystem_views.post_signup,
         "api_signup_status": stregsystem_views.get_signup_status,
     }

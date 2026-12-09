@@ -722,7 +722,7 @@ def signup_tool(request):
 # API views
 
 
-@onsite_or_scope('member:payment')
+@onsite_only
 def get_payment_qr(request):
     form = QRPaymentForm(request.GET)
     if not form.is_valid():
@@ -791,7 +791,7 @@ def signup_status(request, signup_id):
     return render(request, "stregsystem/signup_status.html", locals())
 
 
-@onsite_or_scope('products:read')
+@onsite_only
 def get_active_items(request):
     room_id = request.GET.get('room_id') or None
 
@@ -811,7 +811,7 @@ def get_active_items(request):
     return JsonResponse(items_dict, json_dumps_params={'ensure_ascii': False})
 
 
-@onsite_or_scope('member:active')
+@onsite_or_scope('profile')
 def get_member_active(request):
     member_id = request.GET.get('member_id') or None
     if member_id is None:
@@ -827,7 +827,7 @@ def get_member_active(request):
     return JsonResponse({'active': member.active})
 
 
-@onsite_or_scope('member:id')
+@onsite_or_scope('profile')
 def get_member_id(request):
     username = request.GET.get('username') or None
     if username is None:
@@ -841,7 +841,7 @@ def get_member_id(request):
     return JsonResponse({'member_id': member.pk})
 
 
-@onsite_or_scope('products:read')
+@onsite_only
 def get_product_category_mappings(request):
     return JsonResponse(
         {
@@ -851,7 +851,7 @@ def get_product_category_mappings(request):
     )
 
 
-@onsite_or_scope('member:sales')
+@onsite_or_scope('sales')
 def get_member_sales(request):
     member_id = request.GET.get('member_id') or None
     if member_id is None:
@@ -871,7 +871,7 @@ def get_member_sales(request):
     )
 
 
-@onsite_or_scope('member:balance')
+@onsite_or_scope('profile')
 def get_member_balance(request):
     member_id = request.GET.get('member_id') or None
     if member_id is None:
@@ -887,7 +887,7 @@ def get_member_balance(request):
     return JsonResponse({'balance': member.balance})
 
 
-@onsite_or_scope('member:read')
+@onsite_or_scope('profile')
 def get_member_info(request):
     member_id = str(request.GET.get('member_id')) or None
     if member_id is None:
@@ -918,7 +918,7 @@ def find_user_from_id(user_id: int):
         return None
 
 
-@onsite_or_scope('products:read')
+@onsite_only
 def get_named_products(request):
     items = NamedProduct.objects.all()
     items_dict = {item.name: item.product.id for item in items}
@@ -985,7 +985,7 @@ def post_signup(request):
         )
 
 
-@onsite_or_scope('sale:write')
+@onsite_or_scope('perform_sale')
 @csrf_exempt
 def api_sale(request):
     if request.method != "POST":
@@ -1039,7 +1039,7 @@ def api_sale(request):
         )
 
 
-@onsite_or_scope('intent:write')
+@onsite_only
 @csrf_exempt
 def api_sale_intent(request):
     if request.method != "POST":
@@ -1129,7 +1129,7 @@ def _create_intent(product_string, room, webhook_url, return_url, expires_at):
     )
 
 
-@onsite_or_scope('intent:read')
+@onsite_only
 def api_sale_intent_detailed_status(request, intent_id):
     intent = get_object_or_404(Intent, id=intent_id)
 
