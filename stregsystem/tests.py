@@ -15,8 +15,9 @@ import pytz
 from django.utils.dateparse import parse_datetime
 import stregsystem.parser as parser
 from django.core.exceptions import ValidationError
+from django.db.models import Count
 from django.contrib.admin.models import LogEntry
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.forms import model_to_dict
@@ -957,6 +958,42 @@ class SaleTests(TestCase):
         with self.assertRaises(RuntimeError):
             sale_2.process_refund(None)
 
+    def test_sale_refund_is_not_a_deposit(self):
+        admin = User.objects.create_superuser("admin", "admin@example.com", "adminpassword")
+        self.member.email = "jon@example.com"
+        self.member.want_spam = True
+        self.member.save()
+        sale = Sale.objects.create(member=self.member, product=self.product, price=self.product.price)
+
+        with patch("stregsystem.models.send_payment_mail") as send_mail:
+            sale.process_refund(admin)
+
+        send_mail.assert_not_called()
+        self.assertIsNone(Member.objects.get(pk=self.member.pk).get_last_payment())
+
+    def test_deleting_refunded_sale_keeps_refund_payment(self):
+        admin = User.objects.create_superuser("admin", "admin@example.com", "adminpassword")
+        sale = Sale.objects.create(member=self.member, product=self.product, price=self.product.price)
+        sale.process_refund(admin)
+
+        sale.delete()
+
+        self.assertFalse(Sale.objects.filter(pk=sale.pk).exists())
+        self.assertFalse(SaleRefund.objects.filter(sale_id=sale.pk).exists())
+        self.assertEqual(Payment.objects.filter(member=self.member).count(), 1)
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 101)
+
+    def test_refunded_sale_excluded_from_product_sales_count(self):
+        admin = User.objects.create_superuser("admin", "admin@example.com", "adminpassword")
+        sales = [
+            Sale.objects.create(member=self.member, product=self.product, price=self.product.price) for _ in range(3)
+        ]
+        sales[0].process_refund(admin)
+
+        product = Product.objects.filter(sale__refund__isnull=True).annotate(Count('sale')).get(pk=self.product.pk)
+
+        self.assertEqual(product.sale__count, 2)
+
     def test_sale_save_not_saved(self):
         sale = Sale(member=self.member, product=self.product, price=100)
 
@@ -991,10 +1028,24 @@ class SaleAdminTests(TestCase):
         self.admin = User.objects.create_superuser('superuser', 'test@example.com', 'very_secure')
         self.member = Member.objects.create(username="jon", balance=0)
         self.product = Product.objects.create(name="beer", price=100, active=True)
-        self.sale = Sale.objects.create(member=self.member, product=self.product, price=self.product.price)
+        self.room = Room.objects.create(name="1")
+        self.sale = Sale.objects.create(
+            member=self.member, product=self.product, room=self.room, price=self.product.price
+        )
         self.client.login(username="superuser", password="very_secure")
 
-    def test_delete_refunded_sale_does_not_refund_again(self):
+    def test_deleting_sale_returns_money(self):
+        response = self.client.post(
+            reverse('admin:stregsystem_sale_delete', kwargs={'object_id': self.sale.pk}),
+            {'post': 'yes'},
+            follow=False,
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Sale.objects.filter(pk=self.sale.pk).exists())
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
+
+    def test_deleting_refunded_sale_does_not_refund_again(self):
         self.sale.process_refund(self.admin)
         self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
 
@@ -1005,6 +1056,76 @@ class SaleAdminTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
+        self.assertFalse(Sale.objects.filter(pk=self.sale.pk).exists())
+        self.assertFalse(SaleRefund.objects.filter(sale_id=self.sale.pk).exists())
+        self.assertEqual(Payment.objects.filter(member=self.member).count(), 1)
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
+
+    def test_changelist_offers_refund_and_delete_for_superuser(self):
+        response = self.client.get(reverse('admin:stregsystem_sale_changelist'))
+
+        self.assertContains(response, 'value="refund_sales"')
+        self.assertContains(response, 'delete_selected')
+
+    def test_changelist_shows_refund_columns_only_after_refund(self):
+        response = self.client.get(reverse('admin:stregsystem_sale_changelist'))
+        self.assertNotContains(response, "Refunded by")
+
+        self.sale.process_refund(self.admin)
+
+        response = self.client.get(reverse('admin:stregsystem_sale_changelist'))
+        self.assertContains(response, "Refunded by")
+        self.assertContains(response, "Refunded at")
+
+    def test_refund_action_writes_log_entry(self):
+        self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
+        )
+
+        entry = LogEntry.objects.get(user=self.admin)
+        self.assertEqual(entry.object_id, str(self.sale.pk))
+        self.assertEqual(entry.change_message, "Refunded 1.00")
+
+    def test_superuser_can_change_refund(self):
+        self.sale.process_refund(self.admin)
+        refund = SaleRefund.objects.get(sale=self.sale)
+        url = reverse('admin:stregsystem_salerefund_change', args=[refund.pk])
+
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        response = self.client.post(url, {'sale': self.sale.pk, 'payment': refund.payment_id, 'refunded_by': ''})
+
+        self.assertEqual(response.status_code, 302)
+        refund.refresh_from_db()
+        self.assertIsNone(refund.refunded_by)
+
+    def test_refund_action_requires_permission(self):
+        staff = User.objects.create_user("staff", "staff@example.com", "pw", is_staff=True)
+        staff.user_permissions.add(Permission.objects.get(codename="view_sale"))
+        self.client.force_login(staff)
+
+        changelist = self.client.get(reverse('admin:stregsystem_sale_changelist'))
+        self.assertNotContains(changelist, 'value="refund_sales"')
+        self.assertNotContains(changelist, 'delete_selected')
+
+        self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
+        )
+        self.assertFalse(SaleRefund.objects.filter(sale=self.sale).exists())
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 0)
+
+        staff.user_permissions.add(Permission.objects.get(codename="refund_sale"))
+        changelist = self.client.get(reverse('admin:stregsystem_sale_changelist'))
+        self.assertContains(changelist, 'value="refund_sales"')
+        self.assertNotContains(changelist, 'delete_selected')
+
+        self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
+        )
+        self.assertTrue(SaleRefund.objects.filter(sale=self.sale).exists())
         self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
 
 
