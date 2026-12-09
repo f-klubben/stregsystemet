@@ -127,7 +127,7 @@ class SaleAdmin(BaseAdmin):
 
     def get_list_display(self, request):
         list_display = super().get_list_display(request)
-        if not self.get_queryset(request).filter(refund__isnull=False).exists():
+        if not SaleRefund.objects.exists():
             for field in ("get_refunded", "get_refunded_by", "get_refunded_at"):
                 list_display.remove(field)
 
