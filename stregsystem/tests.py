@@ -1086,15 +1086,72 @@ class SaleAdminTests(TestCase):
         self.assertContains(response, "Refunded by")
         self.assertContains(response, "Refunded at")
 
-    def test_refund_action_writes_log_entry(self):
-        self.client.post(
+    def refund_sales(self, *sales, note=""):
+        return self.client.post(
             reverse('admin:stregsystem_sale_changelist'),
-            {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
+            {
+                'action': 'refund_sales',
+                '_selected_action': [sale.pk for sale in sales],
+                'post': 'yes',
+                'note': note,
+            },
         )
+
+    def test_refund_action_writes_log_entry(self):
+        self.refund_sales(self.sale)
 
         entry = LogEntry.objects.get(user=self.admin)
         self.assertEqual(entry.object_id, str(self.sale.pk))
         self.assertEqual(entry.change_message, "Refunded 1.00")
+
+    def test_refund_action_asks_for_a_note(self):
+        response = self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
+        )
+
+        self.assertContains(response, "Refund the selected sales?")
+        self.assertContains(response, 'name="_selected_action" value="%s"' % self.sale.pk)
+        self.assertContains(response, 'name="note"')
+        self.assertFalse(SaleRefund.objects.filter(sale=self.sale).exists())
+
+        self.refund_sales(self.sale, note="Forkert produkt")
+
+        self.assertEqual(SaleRefund.objects.get(sale=self.sale).payment.notes, "Forkert produkt")
+        refunds = self.client.get(reverse('admin:stregsystem_salerefund_changelist'))
+        self.assertContains(refunds, "Forkert produkt")
+
+    def test_refund_action_suggests_previous_notes_most_used_first(self):
+        first, second, third, fourth = [
+            Sale.objects.create(member=self.member, product=self.product, room=self.room, price=100) for _ in range(4)
+        ]
+        self.refund_sales(first, third, note="Forkert produkt")
+        self.refund_sales(second, note="Flad øl")
+
+        response = self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [fourth.pk]},
+        )
+
+        html = response.content.decode()
+        self.assertContains(response, 'data-note="Forkert produkt"')
+        self.assertContains(response, 'data-note="Flad øl"')
+        self.assertLess(html.index("Forkert produkt"), html.index("Flad øl"))
+
+    def test_refund_action_ignores_notes_older_than_a_year(self):
+        self.refund_sales(self.sale, note="Gammel note")
+        Payment.objects.filter(sale_refund__isnull=False).update(
+            timestamp=timezone.now() - datetime.timedelta(days=366)
+        )
+        other = Sale.objects.create(member=self.member, product=self.product, room=self.room, price=100)
+
+        response = self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'refund_sales', '_selected_action': [other.pk]},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Gammel note")
 
     def test_refund_records_are_read_only(self):
         self.sale.process_refund(self.admin)
@@ -1156,10 +1213,13 @@ class SaleAdminTests(TestCase):
         self.assertContains(changelist, 'value="refund_sales"')
         self.assertNotContains(changelist, 'delete_selected')
 
-        self.client.post(
+        response = self.client.post(
             reverse('admin:stregsystem_sale_changelist'),
             {'action': 'refund_sales', '_selected_action': [self.sale.pk]},
         )
+        self.assertContains(response, "Refund the selected sales?")
+
+        self.refund_sales(self.sale)
         self.assertTrue(SaleRefund.objects.filter(sale=self.sale).exists())
         self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
 

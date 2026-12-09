@@ -1,12 +1,16 @@
 from typing import Any
 from django.contrib import admin
 from django import forms
+from django.contrib.admin import helpers
 from django.contrib.admin.views.autocomplete import AutocompleteJsonView
 from django.contrib import messages
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.db.models import Count, Max
 from django.http import HttpRequest
+from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from stregsystem.models import (
@@ -26,15 +30,55 @@ from stregsystem.models import (
     ProductNote,
     Intent,
 )
-from stregsystem.templatetags.stregsystem_extras import money
+from stregsystem.templatetags.stregsystem_extras import money, money_sd
 from stregsystem.utils import (
     make_active_productlist_query,
     make_inactive_productlist_query,
 )
 
 
+def recent_refund_notes(limit=8):
+    last_year = timezone.now() - timezone.timedelta(days=365)
+    return [
+        row["notes"]
+        for row in Payment.objects.filter(sale_refund__isnull=False, timestamp__gte=last_year)
+        .exclude(notes="")
+        .values("notes")
+        .annotate(uses=Count("id"), last_used=Max("timestamp"))
+        .order_by("-uses", "-last_used")[:limit]
+    ]
+
+
+def log_refund(request, sale):
+    LogEntry.objects.log_action(
+        user_id=request.user.pk,
+        content_type_id=ContentType.objects.get_for_model(Sale).pk,
+        object_id=sale.pk,
+        object_repr=str(sale),
+        action_flag=CHANGE,
+        change_message=f"Refunded {money(sale.price)}",
+    )
+
+
 @admin.action(description="Refund selected", permissions=["refund_sale"])
 def refund_sales(modeladmin, request, queryset):
+    if request.POST.get("post") != "yes":
+        return TemplateResponse(
+            request,
+            "admin/stregsystem/refund_sales_confirmation.html",
+            {
+                **modeladmin.admin_site.each_context(request),
+                "title": "Refund the selected sales?",
+                "sales": queryset,
+                "total": money_sd(sum(sale.price for sale in queryset)),
+                "past_notes": recent_refund_notes(),
+                "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+                "media": modeladmin.media,
+                "opts": modeladmin.model._meta,
+            },
+        )
+
+    note = request.POST.get("note", "").strip()
     refunded = 0
     skipped = 0
 
@@ -43,19 +87,12 @@ def refund_sales(modeladmin, request, queryset):
             skipped += 1
             continue
         try:
-            sale.process_refund(request.user)
+            sale.process_refund(request.user, notes=note)
         except Exception as e:
             messages.add_message(request, messages.ERROR, f"Sale {sale.pk} failed to refund: {e}")
             continue
         refunded += 1
-        LogEntry.objects.log_action(
-            user_id=request.user.pk,
-            content_type_id=ContentType.objects.get_for_model(Sale).pk,
-            object_id=sale.pk,
-            object_repr=str(sale),
-            action_flag=CHANGE,
-            change_message=f"Refunded {money(sale.price)}",
-        )
+        log_refund(request, sale)
 
     if refunded:
         messages.add_message(request, messages.SUCCESS, f"{refunded} sale(s) refunded.")

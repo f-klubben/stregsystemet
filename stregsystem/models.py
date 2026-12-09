@@ -825,7 +825,7 @@ class Sale(BaseModel):
         )
 
     @transaction.atomic
-    def process_refund(self, admin_user: Optional[User] = None) -> None:
+    def process_refund(self, admin_user: Optional[User] = None, notes: str = "") -> None:
         if admin_user is not None and not admin_user.is_staff:
             raise RuntimeError("Only staff users can refund sales")
 
@@ -834,7 +834,7 @@ class Sale(BaseModel):
             raise RuntimeError("Sale has already been refunded")
 
         member = Member.objects.select_for_update().get(pk=sale.member_id)
-        payment = Payment(member=member, amount=sale.price)
+        payment = Payment(member=member, amount=sale.price, notes=notes)
         payment.save(send_receipt=False)
         SaleRefund.objects.create(sale=sale, payment=payment, refunded_by=admin_user)
 
