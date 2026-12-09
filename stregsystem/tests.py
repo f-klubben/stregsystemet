@@ -26,7 +26,7 @@ from django.urls import get_resolver, reverse
 from django.utils import timezone
 from freezegun import freeze_time
 from stregreport import views
-from stregsystem import access, admin
+from stregsystem import admin, utils
 from stregsystem import views as stregsystem_views
 from stregsystem.admin import CategoryAdmin, ProductAdmin, MemberForm
 from stregsystem.booze import ballmer_peak
@@ -2736,17 +2736,17 @@ class AccessGateTests(TestCase):
         )
 
     def test_client_ip_is_remote_addr_without_a_forwarded_header(self):
-        self.assertEqual(access.client_ip(self.factory.get("/", REMOTE_ADDR="10.1.2.3")), "10.1.2.3")
+        self.assertEqual(utils.client_ip(self.factory.get("/", REMOTE_ADDR="10.1.2.3")), "10.1.2.3")
 
     def test_client_ip_uses_the_last_forwarded_entry(self):
         request = self.factory.get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="1.2.3.4, 198.51.100.9")
-        self.assertEqual(access.client_ip(request), "198.51.100.9")
+        self.assertEqual(utils.client_ip(request), "198.51.100.9")
 
     @override_settings(ONSITE_CIDRS=["not-a-cidr", "10.0.0.0/8"])
     def test_is_onsite_uses_configured_cidrs_and_ignores_invalid_ones(self):
-        self.assertTrue(access.is_onsite(self.factory.get("/", REMOTE_ADDR="10.9.8.7")))
-        self.assertFalse(access.is_onsite(self.factory.get("/", REMOTE_ADDR="127.0.0.1")))
-        self.assertFalse(access.is_onsite(self.factory.get("/", REMOTE_ADDR="not-an-ip")))
+        self.assertTrue(utils.is_onsite(self.factory.get("/", REMOTE_ADDR="10.9.8.7")))
+        self.assertFalse(utils.is_onsite(self.factory.get("/", REMOTE_ADDR="127.0.0.1")))
+        self.assertFalse(utils.is_onsite(self.factory.get("/", REMOTE_ADDR="not-an-ip")))
 
     def test_onsite_only_serves_on_site_and_rejects_off_site_requests(self):
         self.assertEqual(
@@ -2758,7 +2758,7 @@ class AccessGateTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_onsite_or_scope_serves_on_site_requests_without_a_token(self):
-        with mock.patch("stregsystem.access.protected_resource") as factory:
+        with mock.patch("stregsystem.utils.protected_resource") as factory:
             response = self._scoped_view()(self.factory.get("/", REMOTE_ADDR="127.0.0.1"))
 
         self.assertEqual(response.content, b"served")
@@ -2768,26 +2768,26 @@ class AccessGateTests(TestCase):
         def protected_resource(scopes):
             return lambda view: lambda request: HttpResponse(",".join(scopes))
 
-        with mock.patch("stregsystem.access.protected_resource", protected_resource):
+        with mock.patch("stregsystem.utils.protected_resource", protected_resource):
             response = self._scoped_view()(self.factory.get("/", REMOTE_ADDR="203.0.113.7"))
 
         self.assertEqual(response.content, b"member:balance")
 
     def test_onsite_or_scope_forbids_off_site_requests_without_oidc(self):
-        with mock.patch("stregsystem.access.protected_resource", None):
+        with mock.patch("stregsystem.utils.protected_resource", None):
             response = self._scoped_view()(self.factory.get("/", REMOTE_ADDR="203.0.113.7"))
 
         self.assertEqual(response.status_code, 403)
 
     def test_scope_only_requires_a_token_from_any_network(self):
-        with mock.patch("stregsystem.access.protected_resource", None):
+        with mock.patch("stregsystem.utils.protected_resource", None):
             response = self._scope_only_view()(self.factory.get("/", REMOTE_ADDR="127.0.0.1"))
         self.assertEqual(response.status_code, 403)
 
         def protected_resource(scopes):
             return lambda view: lambda request: HttpResponse(",".join(scopes))
 
-        with mock.patch("stregsystem.access.protected_resource", protected_resource):
+        with mock.patch("stregsystem.utils.protected_resource", protected_resource):
             response = self._scope_only_view()(self.factory.get("/", REMOTE_ADDR="127.0.0.1"))
         self.assertEqual(response.content, b"member:balance")
 
@@ -2798,14 +2798,14 @@ class AccessGateTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def _scoped_view(self):
-        @access.onsite_or_scope("member:balance")
+        @utils.onsite_or_scope("member:balance")
         def view(request):
             return HttpResponse("served")
 
         return view
 
     def _scope_only_view(self):
-        @access.scope_only("member:balance")
+        @utils.scope_only("member:balance")
         def view(request):
             return HttpResponse("served")
 
@@ -2838,7 +2838,7 @@ class ApiAccessTests(TestCase):
     def test_scoped_endpoints_require_their_scope(self):
         for name, (scope, view) in self.SCOPED.items():
             with self.subTest(name=name):
-                with mock.patch("stregsystem.access.protected_resource") as factory:
+                with mock.patch("stregsystem.utils.protected_resource") as factory:
                     factory.return_value = lambda view: lambda request: HttpResponse()
                     view(RequestFactory().get("/api", REMOTE_ADDR="203.0.113.7"))
                 self.assertEqual(factory.call_args.kwargs["scopes"], [scope])
