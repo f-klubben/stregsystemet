@@ -301,7 +301,7 @@ def menu_userinfo(request, room_id, member_id):
     list_number = request.GET.get('purchaselist', 1)
     last_sale_list = paginator.get_page(list_number)
 
-    anySaleHasBeenRefundedInPage = any(sale.is_refunded() for sale in last_sale_list)
+    page_has_refunded_sales = any(sale.is_refunded() for sale in last_sale_list)
 
     last_payment = member.get_last_payment()
 
