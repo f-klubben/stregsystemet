@@ -41,6 +41,9 @@
          <th>Dato og tidspunkt</th>
          <th>Produkt</th>
          <th>Pris (𝓕$)</th>
+         {% if page_has_refunded_sales %}
+            <th>Refunderet</th>
+         {% endif %}
       </tr>
       {% autoescape off %}
       {% for sale in last_sale_list %}
@@ -48,6 +51,9 @@
             <td style="width: 157px;">{{ sale.timestamp }}</td>
             <td style="width: 240px;">{{ sale.product.name }}</td>
             <td class="price" style="width: 30px ;">{{ sale.price|money }}</td>
+            {% if page_has_refunded_sales %}
+               <td style="width: 30px ;">{% if sale.is_refunded %}{{ sale.refund.payment.timestamp|date:"d/m/Y H:i" }}{% endif %}</td>
+            {% endif %}
          </tr>
       {% endfor %}
       {% endautoescape %}
@@ -103,7 +109,7 @@
       </tr>
       <tr>
          <td>Forbrug</td>
-         <td>{{stats.total_amount|money_sd}} / {{stats.total_purchases}} køb</td>
+         <td>{{stats_none_refunded.total_amount|money_sd}} / {{stats_none_refunded.total_purchases}} køb</td>
       </tr>
    </table>
    <a href="/{{room.id}}/send_csv_mail/{{member.id}}/">Anmod om bruger data</a>

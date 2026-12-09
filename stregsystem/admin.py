@@ -1,10 +1,17 @@
 from typing import Any
 from django.contrib import admin
 from django import forms
+from django.contrib.admin import helpers
 from django.contrib.admin.views.autocomplete import AutocompleteJsonView
 from django.contrib import messages
-from django.contrib.admin.models import LogEntry
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Count, Max
 from django.http import HttpRequest
+from django.template.response import TemplateResponse
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
 
 from stregsystem.models import (
     Category,
@@ -15,6 +22,7 @@ from stregsystem.models import (
     Product,
     Room,
     Sale,
+    SaleRefund,
     MobilePayment,
     NamedProduct,
     PendingSignup,
@@ -22,22 +30,74 @@ from stregsystem.models import (
     ProductNote,
     Intent,
 )
-from stregsystem.templatetags.stregsystem_extras import money
+from stregsystem.templatetags.stregsystem_extras import money, money_sd
 from stregsystem.utils import (
     make_active_productlist_query,
     make_inactive_productlist_query,
 )
 
 
-def refund(modeladmin, request, queryset):
-    for obj in queryset:
-        transaction = PayTransaction(obj.price)
-        obj.member.rollback(transaction)
-        obj.member.save()
-    queryset.delete()
+def recent_refund_notes(limit=8):
+    last_year = timezone.now() - timezone.timedelta(days=365)
+    return [
+        row["notes"]
+        for row in Payment.objects.filter(sale_refund__isnull=False, timestamp__gte=last_year)
+        .exclude(notes="")
+        .values("notes")
+        .annotate(uses=Count("id"), last_used=Max("timestamp"))
+        .order_by("-uses", "-last_used")[:limit]
+    ]
 
 
-refund.short_description = "Refund selected"
+def log_refund(request, sale):
+    LogEntry.objects.log_action(
+        user_id=request.user.pk,
+        content_type_id=ContentType.objects.get_for_model(Sale).pk,
+        object_id=sale.pk,
+        object_repr=str(sale),
+        action_flag=CHANGE,
+        change_message=f"Refunded {money(sale.price)}",
+    )
+
+
+@admin.action(description="Refund selected", permissions=["refund_sale"])
+def refund_sales(modeladmin, request, queryset):
+    if request.POST.get("post") != "yes":
+        return TemplateResponse(
+            request,
+            "admin/stregsystem/refund_sales_confirmation.html",
+            {
+                **modeladmin.admin_site.each_context(request),
+                "title": "Refund the selected sales?",
+                "sales": queryset,
+                "total": money_sd(sum(sale.price for sale in queryset)),
+                "past_notes": recent_refund_notes(),
+                "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+                "media": modeladmin.media,
+                "opts": modeladmin.model._meta,
+            },
+        )
+
+    note = request.POST.get("note", "").strip()
+    refunded = 0
+    skipped = 0
+
+    for sale in queryset:
+        if sale.is_refunded():
+            skipped += 1
+            continue
+        try:
+            sale.process_refund(request.user, notes=note)
+        except Exception as e:
+            messages.add_message(request, messages.ERROR, f"Sale {sale.pk} failed to refund: {e}")
+            continue
+        refunded += 1
+        log_refund(request, sale)
+
+    if refunded:
+        messages.add_message(request, messages.SUCCESS, f"{refunded} sale(s) refunded.")
+    if skipped:
+        messages.add_message(request, messages.INFO, f"{skipped} sale(s) were already refunded.")
 
 
 class BaseAdmin(admin.ModelAdmin):
@@ -65,17 +125,41 @@ class BaseAdmin(admin.ModelAdmin):
 class SaleAdmin(BaseAdmin):
     list_filter = ('room', 'timestamp')
 
+    def get_list_display(self, request):
+        list_display = super().get_list_display(request)
+        if not SaleRefund.objects.exists():
+            for field in ("get_refunded", "get_refunded_by", "get_refunded_at"):
+                list_display.remove(field)
+
+        return list_display
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("refund__refunded_by", "refund__payment")
+
     def _get_fields_to_display(self):
         return [
             'get_username',
             'get_fullname',
             'get_product_name',
             'get_room_name',
+            'get_refunded',
             'timestamp',
             'get_price_display',
         ] + super()._get_fields_to_display()
 
-    actions = [refund]
+    def _get_fields_to_display_as_readonly(self) -> list[str]:
+        return [
+            'get_refunded_by',
+            'get_refunded_at',
+        ] + super()._get_fields_to_display_as_readonly()
+
+    def has_refund_sale_permission(self, request):
+        return request.user.has_perm("stregsystem.refund_sale")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    actions = [refund_sales]
     search_fields = ['^member__username', '=product__id', 'product__name']
     valid_lookups = 'member'
     autocomplete_fields = ['member', 'product']
@@ -95,6 +179,29 @@ class SaleAdmin(BaseAdmin):
     get_fullname.short_description = "Full name"
     get_fullname.admin_order_field = "member__firstname"
 
+    def get_refunded(self, obj):
+        return obj.is_refunded()
+
+    get_refunded.short_description = "Refunded"
+    get_refunded.boolean = True
+    get_refunded.admin_order_field = "refund__payment__timestamp"
+
+    def get_refunded_by(self, obj):
+        if obj is None or not obj.is_refunded():
+            return "-"
+        return obj.refund.refunded_by or "-"
+
+    get_refunded_by.short_description = "Refunded by"
+    get_refunded_by.admin_order_field = "refund__refunded_by__username"
+
+    def get_refunded_at(self, obj):
+        if obj is None or not obj.is_refunded():
+            return "-"
+        return obj.refund.payment.timestamp
+
+    get_refunded_at.short_description = "Refunded at"
+    get_refunded_at.admin_order_field = "refund__payment__timestamp"
+
     def get_product_name(self, obj):
         return obj.product.name
 
@@ -106,12 +213,6 @@ class SaleAdmin(BaseAdmin):
 
     get_room_name.short_description = "Room"
     get_room_name.admin_order_field = "room__name"
-
-    def delete_model(self, request, obj):
-        transaction = PayTransaction(obj.price)
-        obj.member.rollback(transaction)
-        obj.member.save()
-        super(SaleAdmin, self).delete_model(request, obj)
 
     def save_model(self, request, obj, form, change):
         if change:
@@ -128,6 +229,55 @@ class SaleAdmin(BaseAdmin):
 
     get_price_display.short_description = "Price"
     get_price_display.admin_order_field = "price"
+
+
+class SaleRefundAdmin(BaseAdmin):
+    def _get_fields_to_display(self):
+        return [
+            'get_refunded_at',
+            'get_sale',
+            'get_payment',
+            'refunded_by',
+            'get_note',
+        ] + super()._get_fields_to_display()
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('payment', 'refunded_by')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_sale(self, obj):
+        return format_html(
+            '<a href="{}">{}</a>', reverse('admin:stregsystem_sale_change', args=[obj.sale_id]), obj.sale_id
+        )
+
+    get_sale.short_description = "Sale"
+
+    def get_payment(self, obj):
+        return format_html(
+            '<a href="{}">{}</a>', reverse('admin:stregsystem_payment_change', args=[obj.payment_id]), obj.payment_id
+        )
+
+    get_payment.short_description = "Payment"
+
+    def get_refunded_at(self, obj):
+        return obj.payment.timestamp
+
+    get_refunded_at.short_description = "Refunded at"
+    get_refunded_at.admin_order_field = "payment__timestamp"
+
+    def get_note(self, obj):
+        return obj.payment.notes or "-"
+
+    get_note.short_description = "Note"
+    get_note.admin_order_field = "payment__notes"
 
 
 def toggle_active_selected_products(modeladmin, request, queryset):
@@ -314,8 +464,12 @@ class PaymentAdmin(BaseAdmin):
             'get_username',
             'timestamp',
             'get_amount_display',
+            'get_sale',
             'is_mobilepayment',
         ] + super()._get_fields_to_display()
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("sale_refund")
 
     valid_lookups = 'member'
     search_fields = ['member__username']
@@ -342,6 +496,17 @@ class PaymentAdmin(BaseAdmin):
     is_mobilepayment.short_description = "From MobilePayment"
     is_mobilepayment.admin_order_field = "from_mobilepayment"
     is_mobilepayment.boolean = True
+
+    def get_sale(self, obj):
+        refund = getattr(obj, "sale_refund", None)
+        if refund is None:
+            return "-"
+        return format_html(
+            '<a href="{}">{}</a>', reverse("admin:stregsystem_sale_change", args=[refund.sale_id]), refund.sale_id
+        )
+
+    get_sale.short_description = "Sale"
+    get_sale.admin_order_field = "sale_refund__sale"
 
 
 class MobilePaymentAdmin(BaseAdmin):
@@ -467,6 +632,7 @@ class IntentAdmin(BaseAdmin):
 
 admin.site.register(LogEntry, LogEntryAdmin)
 admin.site.register(Sale, SaleAdmin)
+admin.site.register(SaleRefund, SaleRefundAdmin)
 admin.site.register(Member, MemberAdmin)
 admin.site.register(Payment, PaymentAdmin)
 admin.site.register(News)

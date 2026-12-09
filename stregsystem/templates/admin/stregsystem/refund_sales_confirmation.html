@@ -1,0 +1,60 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block title %}Refund the selected sales?{% endblock %}
+
+{% block extrahead %}
+    {{ block.super }}
+    {{ media }}
+    <script src="{% static 'admin/js/cancel.js' %}" async></script>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">Hjem</a>
+&rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+&rsaquo; <a href="{% url 'admin:stregsystem_sale_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+&rsaquo; Refund
+</div>
+{% endblock %}
+
+{% block content %}
+<p>The following sales will be refunded:</p>
+<ul>
+    {% for sale in sales %}
+        <li>{{ sale }}</li>
+    {% endfor %}
+</ul>
+<p>Total: {{ total }}</p>
+
+<form method="post">
+    {% csrf_token %}
+    {% for sale in sales %}
+        <input type="hidden" name="{{ action_checkbox_name }}" value="{{ sale.pk }}">
+    {% endfor %}
+    <input type="hidden" name="action" value="refund_sales">
+    <input type="hidden" name="post" value="yes">
+    <div class="form-row">
+        <label for="id_note">Note:</label>
+        {% if past_notes %}
+            <p class="refund-note-suggestions">Reuse a previous note:
+                {% for note in past_notes %}<a href="#" class="refund-note-suggestion" data-note="{{ note }}">{{ note }}</a>{% if not forloop.last %} &middot; {% endif %}{% endfor %}
+            </p>
+        {% endif %}
+        <textarea id="id_note" name="note" rows="3" cols="40"></textarea>
+    </div>
+    <input type="submit" value="Refund">
+    <a href="#" class="button cancel-link">Cancel</a>
+</form>
+
+<script>
+    document.querySelectorAll(".refund-note-suggestion").forEach(function (link) {
+        link.addEventListener("click", function (event) {
+            event.preventDefault();
+            var note = document.getElementById("id_note");
+            note.value = link.dataset.note;
+            note.focus();
+        });
+    });
+</script>
+{% endblock %}

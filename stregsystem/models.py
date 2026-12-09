@@ -1,10 +1,11 @@
+from __future__ import annotations
 import datetime
 import urllib.parse
 import uuid
 from abc import abstractmethod
 from collections import Counter
 from email.utils import parseaddr
-from typing import List
+from typing import Optional, List
 
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE
 from django.contrib.auth.models import User
@@ -194,6 +195,7 @@ class Order(object):
             for i in range(item.count):
                 s = Sale(member=self.member, product=item.product, room=self.room, price=item.product.price)
                 sales.append(s)
+
         # Save all the sales
         Sale.objects.bulk_create(sales)
 
@@ -351,7 +353,7 @@ class Member(BaseModel):  # id automatisk...
         calculation_start = now - timedelta(hours=12)
 
         alcohol_sales = self.sale_set.filter(
-            timestamp__gt=calculation_start, product__alcohol_content_ml__gt=0.0
+            timestamp__gt=calculation_start, product__alcohol_content_ml__gt=0.0, refund__isnull=True
         ).order_by('timestamp')
         alcohol_timeline = [(s.timestamp, s.product.alcohol_content_ml) for s in alcohol_sales]
 
@@ -381,7 +383,9 @@ class Member(BaseModel):  # id automatisk...
             [
                 Intake(x.timestamp, x.product.caffeine_content_mg)
                 for x in self.sale_set.filter(
-                    timestamp__gt=timezone.now() - CAFFEINE_TIME_INTERVAL, product__caffeine_content_mg__gt=0
+                    timestamp__gt=timezone.now() - CAFFEINE_TIME_INTERVAL,
+                    product__caffeine_content_mg__gt=0,
+                    refund__isnull=True,
                 ).order_by('timestamp')
             ]
         )
@@ -396,6 +400,7 @@ class Member(BaseModel):  # id automatisk...
                 sale__timestamp__gt=start_of_week,
                 sale__timestamp__lte=now,
                 sale__product__categories__in=coffee_category,
+                sale__refund__isnull=True,
             )
             .annotate(Count('sale'))
             .order_by('-sale__count', 'username')
@@ -406,7 +411,7 @@ class Member(BaseModel):  # id automatisk...
 
     def get_last_payment(self):
         try:
-            return self.payment_set.order_by('-timestamp')[0]
+            return self.payment_set.filter(sale_refund__isnull=True).order_by('-timestamp')[0]
         except IndexError:
             return None
 
@@ -466,14 +471,14 @@ class Payment(BaseModel):  # id automatisk...
         return self.member.username + " " + str(self.timestamp) + ": " + money(self.amount)
 
     @transaction.atomic
-    def save(self, mbpayment=None, *args, **kwargs):
+    def save(self, mbpayment=None, send_receipt=True, *args, **kwargs):
         if self.id:
             return  # update -- should not be allowed
         else:
             self.member.make_payment(self.amount)
             super(Payment, self).save(*args, **kwargs)
             self.member.save(update_fields=['balance'])
-            if self.member.email != "" and self.amount != 0:
+            if send_receipt and self.member.email != "" and self.amount != 0:
                 if '@' in parseaddr(self.member.email)[1] and self.member.want_spam:
                     send_payment_mail(self.member, self.amount, mbpayment.comment if mbpayment else None)
 
@@ -714,9 +719,9 @@ class Product(BaseModel):  # id automatisk...
         # bought count - Jesper 27/09-2017
         if self.start_date is None:
             return 0
-        return self.sale_set.filter(timestamp__gt=date_to_midnight(self.start_date)).aggregate(bought=Count("id"))[
-            "bought"
-        ]
+        return self.sale_set.filter(timestamp__gt=date_to_midnight(self.start_date), refund__isnull=True).aggregate(
+            bought=Count("id")
+        )["bought"]
 
     def is_active(self):
         expired = self.deactivate_date is not None and self.deactivate_date <= timezone.now()
@@ -792,7 +797,10 @@ class Sale(BaseModel):
             ["product", "timestamp"],
         ]
 
-        permissions = (("access_sales_reports", "Can access sales reports"),)
+        permissions = (
+            ("access_sales_reports", "Can access sales reports"),
+            ("refund_sale", "Can refund sales"),
+        )
 
     def price_display(self):
         return money(self.price) + " kr."
@@ -806,18 +814,53 @@ class Sale(BaseModel):
         return self.__str__()
 
     def __str__(self):
-        return self.member.username + " " + self.product.name + " (" + money(self.price) + ") " + str(self.timestamp)
+        return (
+            self.member.username
+            + (" [REFUNDED] " if self.is_refunded() else " ")
+            + self.product.name
+            + " ("
+            + money(self.price)
+            + ") "
+            + str(self.timestamp)
+        )
+
+    @transaction.atomic
+    def process_refund(self, admin_user: Optional[User] = None, notes: str = "") -> None:
+        if admin_user is not None and not admin_user.is_staff:
+            raise RuntimeError("Only staff users can refund sales")
+
+        sale = Sale.objects.select_for_update().get(pk=self.pk)
+        if sale.is_refunded():
+            raise RuntimeError("Sale has already been refunded")
+
+        member = Member.objects.select_for_update().get(pk=sale.member_id)
+        payment = Payment(member=member, amount=sale.price, notes=notes)
+        payment.save(send_receipt=False)
+        SaleRefund.objects.create(sale=sale, payment=payment, refunded_by=admin_user)
+
+    def is_refunded(self) -> bool:
+        return getattr(self, "refund", None) is not None
 
     def save(self, *args, **kwargs):
         if self.id:
             raise RuntimeError("Updates of sales are not allowed")
+
         super(Sale, self).save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        if self.id:
+        if self.pk:
             super(Sale, self).delete(*args, **kwargs)
         else:
             raise RuntimeError("You can't delete a sale that hasn't happened")
+
+
+class SaleRefund(BaseModel):
+    sale = models.OneToOneField(Sale, on_delete=models.CASCADE, related_name="refund")
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="sale_refund")
+    refunded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+
+    def __str__(self):
+        return f"Refund of sale {self.sale_id}"
 
 
 class Intent(BaseModel):
