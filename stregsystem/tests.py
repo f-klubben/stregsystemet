@@ -1096,18 +1096,36 @@ class SaleAdminTests(TestCase):
         self.assertEqual(entry.object_id, str(self.sale.pk))
         self.assertEqual(entry.change_message, "Refunded 1.00")
 
-    def test_superuser_can_change_refund(self):
+    def test_refund_records_are_read_only(self):
         self.sale.process_refund(self.admin)
         refund = SaleRefund.objects.get(sale=self.sale)
-        url = reverse('admin:stregsystem_salerefund_change', args=[refund.pk])
 
-        self.assertEqual(self.client.get(url).status_code, 200)
+        changelist = self.client.get(reverse('admin:stregsystem_salerefund_changelist'))
+        self.assertEqual(changelist.status_code, 200)
+        self.assertNotContains(changelist, reverse('admin:stregsystem_salerefund_add'))
 
-        response = self.client.post(url, {'sale': self.sale.pk, 'payment': refund.payment_id, 'refunded_by': ''})
+        change_url = reverse('admin:stregsystem_salerefund_change', args=[refund.pk])
+        self.assertEqual(self.client.get(change_url).status_code, 200)
 
-        self.assertEqual(response.status_code, 302)
+        response = self.client.post(change_url, {'sale': self.sale.pk, 'payment': refund.payment_id, 'refunded_by': ''})
+        self.assertEqual(response.status_code, 403)
+
         refund.refresh_from_db()
-        self.assertIsNone(refund.refunded_by)
+        self.assertEqual(refund.refunded_by, self.admin)
+
+        response = self.client.post(reverse('admin:stregsystem_salerefund_delete', args=[refund.pk]), {'post': 'yes'})
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(SaleRefund.objects.filter(pk=refund.pk).exists())
+
+    def test_refund_changelist_links_sale_and_payment(self):
+        self.sale.process_refund(self.admin)
+        refund = SaleRefund.objects.get(sale=self.sale)
+
+        response = self.client.get(reverse('admin:stregsystem_salerefund_changelist'))
+
+        self.assertContains(response, "Refunded by")
+        self.assertContains(response, reverse('admin:stregsystem_sale_change', args=[self.sale.pk]))
+        self.assertContains(response, reverse('admin:stregsystem_payment_change', args=[refund.payment_id]))
 
     def test_userinfo_excludes_refunded_purchases_from_spending(self):
         self.sale.process_refund(self.admin)

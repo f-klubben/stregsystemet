@@ -195,7 +195,52 @@ class SaleAdmin(BaseAdmin):
 
 
 class SaleRefundAdmin(BaseAdmin):
-    autocomplete_fields = ['sale', 'payment']
+    def _get_fields_to_display(self):
+        return [
+            'get_refunded_at',
+            'get_sale',
+            'get_payment',
+            'refunded_by',
+            'get_note',
+        ] + super()._get_fields_to_display()
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('payment', 'refunded_by')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_sale(self, obj):
+        return format_html(
+            '<a href="{}">{}</a>', reverse('admin:stregsystem_sale_change', args=[obj.sale_id]), obj.sale_id
+        )
+
+    get_sale.short_description = "Sale"
+
+    def get_payment(self, obj):
+        return format_html(
+            '<a href="{}">{}</a>', reverse('admin:stregsystem_payment_change', args=[obj.payment_id]), obj.payment_id
+        )
+
+    get_payment.short_description = "Payment"
+
+    def get_refunded_at(self, obj):
+        return obj.payment.timestamp
+
+    get_refunded_at.short_description = "Refunded at"
+    get_refunded_at.admin_order_field = "payment__timestamp"
+
+    def get_note(self, obj):
+        return obj.payment.notes or "-"
+
+    get_note.short_description = "Note"
+    get_note.admin_order_field = "payment__notes"
 
 
 def toggle_active_selected_products(modeladmin, request, queryset):
