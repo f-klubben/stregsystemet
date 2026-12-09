@@ -42,6 +42,7 @@ from stregsystem.models import (
     Product,
     Room,
     Sale,
+    SaleRefund,
     StregForbudError,
     active_str,
     price_display,
@@ -928,22 +929,21 @@ class SaleTests(TestCase):
             sale_1.process_refund(admin)
             self.member.refresh_from_db()
             self.assertEqual(self.member.balance, 101)
-            refund_payment = Payment.objects.get(member=self.member)
-            self.assertEqual(refund_payment.amount, sale_1.price)
-            self.assertEqual(sale_1.refunded_by, admin)
-            self.assertIsNotNone(sale_1.refunded_at)
-            assert sale_1.refunded_at is not None
-            self.assertEqual(sale_1.refunded_at, now)
+            refund = SaleRefund.objects.get(sale=sale_1)
+            self.assertEqual(refund.payment.amount, sale_1.price)
+            self.assertEqual(refund.payment.timestamp, now)
+            self.assertEqual(refund.refunded_by, admin)
+            self.assertTrue(sale_1.is_refunded())
 
         now = timezone.now()
         with freeze_time(now):
             sale_2.process_refund(None)
             self.member.refresh_from_db()
             self.assertEqual(self.member.balance, 102)
-            self.assertIsNone(sale_2.refunded_by)
-            self.assertIsNotNone(sale_2.refunded_at)
-            assert sale_2.refunded_at is not None
-            self.assertEqual(sale_2.refunded_at, now)
+            refund = SaleRefund.objects.get(sale=sale_2)
+            self.assertIsNone(refund.refunded_by)
+            self.assertEqual(refund.payment.timestamp, now)
+            self.assertTrue(sale_2.is_refunded())
 
         non_admin = User.objects.create_user("nonadmin", "nonadmin@example.com", "nonadminpassword")
         sale_3 = Sale.objects.create(member=self.member, product=self.product, price=self.product.price)

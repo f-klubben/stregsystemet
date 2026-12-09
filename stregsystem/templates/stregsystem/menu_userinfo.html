@@ -52,7 +52,7 @@
             <td style="width: 240px;">{{ sale.product.name }}</td>
             <td class="price" style="width: 30px ;">{{ sale.price|money }}</td>
             {% if anySaleHasBeenRefundedInPage %}
-               <td style="width: 30px ;">{% if sale.refunded_at %}{{ sale.refunded_at|date:"d/m/Y H:i" }}{% endif %}</td>
+               <td style="width: 30px ;">{% if sale.is_refunded %}{{ sale.refund.payment.timestamp|date:"d/m/Y H:i" }}{% endif %}</td>
             {% endif %}
          </tr>
       {% endfor %}

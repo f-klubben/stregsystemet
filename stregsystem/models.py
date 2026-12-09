@@ -353,7 +353,7 @@ class Member(BaseModel):  # id automatisk...
         calculation_start = now - timedelta(hours=12)
 
         alcohol_sales = self.sale_set.filter(
-            timestamp__gt=calculation_start, product__alcohol_content_ml__gt=0.0, refunded_at__isnull=True
+            timestamp__gt=calculation_start, product__alcohol_content_ml__gt=0.0, refund__isnull=True
         ).order_by('timestamp')
         alcohol_timeline = [(s.timestamp, s.product.alcohol_content_ml) for s in alcohol_sales]
 
@@ -385,7 +385,7 @@ class Member(BaseModel):  # id automatisk...
                 for x in self.sale_set.filter(
                     timestamp__gt=timezone.now() - CAFFEINE_TIME_INTERVAL,
                     product__caffeine_content_mg__gt=0,
-                    refunded_at__isnull=True,
+                    refund__isnull=True,
                 ).order_by('timestamp')
             ]
         )
@@ -400,7 +400,7 @@ class Member(BaseModel):  # id automatisk...
                 sale__timestamp__gt=start_of_week,
                 sale__timestamp__lte=now,
                 sale__product__categories__in=coffee_category,
-                sale__refunded_at__isnull=True,
+                sale__refund__isnull=True,
             )
             .annotate(Count('sale'))
             .order_by('-sale__count', 'username')
@@ -411,7 +411,7 @@ class Member(BaseModel):  # id automatisk...
 
     def get_last_payment(self):
         try:
-            return self.payment_set.order_by('-timestamp')[0]
+            return self.payment_set.filter(sale_refund__isnull=True).order_by('-timestamp')[0]
         except IndexError:
             return None
 
@@ -471,14 +471,14 @@ class Payment(BaseModel):  # id automatisk...
         return self.member.username + " " + str(self.timestamp) + ": " + money(self.amount)
 
     @transaction.atomic
-    def save(self, mbpayment=None, *args, **kwargs):
+    def save(self, mbpayment=None, send_receipt=True, *args, **kwargs):
         if self.id:
             return  # update -- should not be allowed
         else:
             self.member.make_payment(self.amount)
             super(Payment, self).save(*args, **kwargs)
             self.member.save(update_fields=['balance'])
-            if self.member.email != "" and self.amount != 0:
+            if send_receipt and self.member.email != "" and self.amount != 0:
                 if '@' in parseaddr(self.member.email)[1] and self.member.want_spam:
                     send_payment_mail(self.member, self.amount, mbpayment.comment if mbpayment else None)
 
@@ -719,9 +719,9 @@ class Product(BaseModel):  # id automatisk...
         # bought count - Jesper 27/09-2017
         if self.start_date is None:
             return 0
-        return self.sale_set.filter(
-            timestamp__gt=date_to_midnight(self.start_date), refunded_at__isnull=True
-        ).aggregate(bought=Count("id"))["bought"]
+        return self.sale_set.filter(timestamp__gt=date_to_midnight(self.start_date), refund__isnull=True).aggregate(
+            bought=Count("id")
+        )["bought"]
 
     def is_active(self):
         expired = self.deactivate_date is not None and self.deactivate_date <= timezone.now()
@@ -791,15 +791,16 @@ class Sale(BaseModel):
     room = models.ForeignKey(Room, on_delete=models.CASCADE, null=True)
     timestamp = models.DateTimeField(auto_now_add=True)
     price = models.IntegerField()
-    refunded_at = models.DateTimeField(blank=True, null=True)
-    refunded_by = models.ForeignKey(User, on_delete=models.SET_NULL, blank=True, null=True)
 
     class Meta(BaseModel.Meta):
         index_together = [
             ["product", "timestamp"],
         ]
 
-        permissions = (("access_sales_reports", "Can access sales reports"),)
+        permissions = (
+            ("access_sales_reports", "Can access sales reports"),
+            ("refund_sale", "Can refund sales"),
+        )
 
     def price_display(self):
         return money(self.price) + " kr."
@@ -815,7 +816,7 @@ class Sale(BaseModel):
     def __str__(self):
         return (
             self.member.username
-            + (" [REFUNDED]" if self.is_refunded() else " ")
+            + (" [REFUNDED] " if self.is_refunded() else " ")
             + self.product.name
             + " ("
             + money(self.price)
@@ -824,48 +825,42 @@ class Sale(BaseModel):
         )
 
     @transaction.atomic
-    def process_refund(self, admin_user: Optional[User]) -> None:
-        if self.is_refunded():
-            raise RuntimeError("Sale has already been refunded")
-
+    def process_refund(self, admin_user: Optional[User] = None) -> None:
         if admin_user is not None and not admin_user.is_staff:
             raise RuntimeError("Only staff users can refund sales")
 
-        self.refunded_at = timezone.now()
-        self.refunded_by = admin_user
-        self.save()
+        sale = Sale.objects.select_for_update().get(pk=self.pk)
+        if sale.is_refunded():
+            raise RuntimeError("Sale has already been refunded")
 
-        Payment.objects.create(member=self.member, amount=self.price)
+        member = Member.objects.select_for_update().get(pk=sale.member_id)
+        payment = Payment(member=member, amount=sale.price)
+        payment.save(send_receipt=False)
+        SaleRefund.objects.create(sale=sale, payment=payment, refunded_by=admin_user)
 
-    def is_refunded(self):
-        return self.refunded_at is not None
+    def is_refunded(self) -> bool:
+        return getattr(self, "refund", None) is not None
 
     def save(self, *args, **kwargs):
-        if not self._is_save_allowed():
+        if self.id:
             raise RuntimeError("Updates of sales are not allowed")
 
         super(Sale, self).save(*args, **kwargs)
-
-    def _is_save_allowed(self):
-        # New sale, always allow save
-        if not self.exists_in_database():
-            return True
-
-        database_value = Sale.objects.get(pk=self.pk)
-
-        if database_value.refunded_at is None and self.refunded_at is not None:
-            return True  # Allow saving if we're processing a refund (setting refunded_at from None to a timestamp)
-
-        return False  # Otherwise, disallow save
-
-    def exists_in_database(self):
-        return self.pk is not None and Sale.objects.filter(pk=self.pk).exists()
 
     def delete(self, *args, **kwargs):
         if self.pk:
             super(Sale, self).delete(*args, **kwargs)
         else:
             raise RuntimeError("You can't delete a sale that hasn't happened")
+
+
+class SaleRefund(BaseModel):
+    sale = models.OneToOneField(Sale, on_delete=models.CASCADE, related_name="refund")
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="sale_refund")
+    refunded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+
+    def __str__(self):
+        return f"Refund of sale {self.sale_id}"
 
 
 class Intent(BaseModel):

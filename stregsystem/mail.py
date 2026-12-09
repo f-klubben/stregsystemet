@@ -54,8 +54,8 @@ def send_userdata_mail(member):
         return False
     data_sent[member.id] = now
 
-    sales: list[Sale] = member.sale_set.filter(refunded_at__isnull=True).order_by("timestamp")
-    payments: list[Payment] = member.payment_set.order_by("timestamp")
+    sales: list[Sale] = member.sale_set.filter(refund__isnull=True).order_by("timestamp")
+    payments: list[Payment] = member.payment_set.select_related("sale_refund").order_by("timestamp")
     mobilepayments: list[MobilePayment] = member.mobilepayment_set.order_by("timestamp")
     mobilepay_payments: list[Payment] = [mobilepayment.payment for mobilepayment in mobilepayments]
 
@@ -68,8 +68,16 @@ def send_userdata_mail(member):
         [["Timestamp", "Name", "Price"]] + [[sale.timestamp, sale.product.name, sale.price] for sale in sales]
     )
     payments_csv = rows_to_csv(
-        [["Timestamp", "Amount", "Is Mobilepay"]]
-        + [[payment.timestamp, payment.amount, payment in mobilepay_payments] for payment in payments]
+        [["Timestamp", "Amount", "Is Mobilepay", "Is Sale refund"]]
+        + [
+            [
+                payment.timestamp,
+                payment.amount,
+                payment in mobilepay_payments,
+                getattr(payment, "sale_refund", None) is not None,
+            ]
+            for payment in payments
+        ]
     )
     userdata_csv = rows_to_csv(
         [

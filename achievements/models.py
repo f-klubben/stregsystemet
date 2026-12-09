@@ -221,9 +221,7 @@ class AchievementTask(BaseModel):
 
     def _is_first_purchase_since(self, member: Member, period_start: datetime) -> bool:
         first_sale = (
-            Sale.objects.filter(timestamp__gte=period_start, refunded_at__isnull=True)
-            .order_by('timestamp', 'id')
-            .first()
+            Sale.objects.filter(timestamp__gte=period_start, refund__isnull=True).order_by('timestamp', 'id').first()
         )
         return first_sale is not None and first_sale.member == member
 
@@ -669,7 +667,7 @@ def _filter_relevant_sales(
 ) -> dict[AchievementTask, QuerySet[Sale, Sale]]:
     # Start with all sales for this member, select related to reduce hits
     member_sales = (
-        Sale.objects.filter(member=member, refunded_at__isnull=True)
+        Sale.objects.filter(member=member, refund__isnull=True)
         .select_related('product')
         .prefetch_related('product__categories')
     )
