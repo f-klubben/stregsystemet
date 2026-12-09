@@ -62,7 +62,7 @@ from stregsystem.utils import (
     strip_emoji,
     PaymentToolException,
 )
-from stregsystem.mail import data_sent
+from stregsystem.mail import data_sent, send_userdata_mail
 
 
 def assertCountEqual(case, *args, **kwargs):
@@ -994,6 +994,20 @@ class SaleTests(TestCase):
 
         self.assertEqual(product.sale__count, 2)
 
+    def test_refunded_sale_frees_stock(self):
+        product = Product.objects.create(
+            name="limited", price=100, active=True, quantity=1, start_date=datetime.date(2017, 1, 1)
+        )
+        sale = product.sale_set.create(price=100, member=self.member)
+
+        self.assertEqual(product.bought, 1)
+        self.assertNotIn(product, list(make_active_productlist_query(Product.objects.filter(pk=product.pk))))
+
+        sale.process_refund()
+
+        self.assertEqual(product.bought, 0)
+        self.assertIn(product, list(make_active_productlist_query(Product.objects.filter(pk=product.pk))))
+
     def test_sale_save_not_saved(self):
         sale = Sale(member=self.member, product=self.product, price=100)
 
@@ -1100,6 +1114,14 @@ class SaleAdminTests(TestCase):
         refund.refresh_from_db()
         self.assertIsNone(refund.refunded_by)
 
+    def test_userinfo_excludes_refunded_purchases_from_spending(self):
+        self.sale.process_refund(self.admin)
+
+        response = self.client.get(reverse('userinfo', args=[self.room.pk, self.member.pk]))
+
+        self.assertContains(response, "0 køb")
+        self.assertContains(response, "Refunderet")
+
     def test_refund_action_requires_permission(self):
         staff = User.objects.create_user("staff", "staff@example.com", "pw", is_staff=True)
         staff.user_permissions.add(Permission.objects.get(codename="view_sale"))
@@ -1127,6 +1149,27 @@ class SaleAdminTests(TestCase):
         )
         self.assertTrue(SaleRefund.objects.filter(sale=self.sale).exists())
         self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
+
+
+class UserdataMailTests(TestCase):
+    def setUp(self):
+        self.member = Member.objects.create(username="jon", balance=0, email="jon@example.com")
+        self.product = Product.objects.create(name="beer", price=100, active=True)
+        self.sale = Sale.objects.create(member=self.member, product=self.product, price=100)
+
+    def test_refund_is_marked_in_payment_export(self):
+        self.sale.process_refund()
+        data_sent.clear()
+
+        with patch("stregsystem.mail.send_template_mail") as send_mail:
+            send_userdata_mail(self.member)
+
+        sales_csv = send_mail.call_args.args[4]["sales.csv"].decode()
+        payments_csv = send_mail.call_args.args[4]["payments.csv"].decode()
+
+        self.assertNotIn("beer", sales_csv)
+        self.assertIn("Is Sale refund", payments_csv)
+        self.assertTrue(payments_csv.strip().endswith(",True"))
 
 
 class MemberTests(TestCase):
