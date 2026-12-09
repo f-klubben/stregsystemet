@@ -1048,20 +1048,9 @@ class SaleAdminTests(TestCase):
         )
         self.client.login(username="superuser", password="very_secure")
 
-    def test_deleting_sale_returns_money(self):
-        response = self.client.post(
-            reverse('admin:stregsystem_sale_delete', kwargs={'object_id': self.sale.pk}),
-            {'post': 'yes'},
-            follow=False,
-        )
-
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(Sale.objects.filter(pk=self.sale.pk).exists())
-        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
-
-    def test_deleting_refunded_sale_does_not_refund_again(self):
-        self.sale.process_refund(self.admin)
-        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
+    def test_sales_cannot_be_deleted(self):
+        change = self.client.get(reverse('admin:stregsystem_sale_change', args=[self.sale.pk]))
+        self.assertNotContains(change, reverse('admin:stregsystem_sale_delete', args=[self.sale.pk]))
 
         response = self.client.post(
             reverse('admin:stregsystem_sale_delete', kwargs={'object_id': self.sale.pk}),
@@ -1069,17 +1058,23 @@ class SaleAdminTests(TestCase):
             follow=False,
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(Sale.objects.filter(pk=self.sale.pk).exists())
-        self.assertFalse(SaleRefund.objects.filter(sale_id=self.sale.pk).exists())
-        self.assertEqual(Payment.objects.filter(member=self.member).count(), 1)
-        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 100)
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Sale.objects.filter(pk=self.sale.pk).exists())
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 0)
+        self.assertEqual(Payment.objects.filter(member=self.member).count(), 0)
 
-    def test_changelist_offers_refund_and_delete_for_superuser(self):
+    def test_changelist_offers_refund_but_not_bulk_delete(self):
         response = self.client.get(reverse('admin:stregsystem_sale_changelist'))
 
         self.assertContains(response, 'value="refund_sales"')
-        self.assertContains(response, 'delete_selected')
+        self.assertNotContains(response, 'delete_selected')
+
+        self.client.post(
+            reverse('admin:stregsystem_sale_changelist'),
+            {'action': 'delete_selected', '_selected_action': [self.sale.pk], 'post': 'yes'},
+        )
+        self.assertTrue(Sale.objects.filter(pk=self.sale.pk).exists())
+        self.assertEqual(Member.objects.get(pk=self.member.pk).balance, 0)
 
     def test_changelist_shows_refund_columns_only_after_refund(self):
         response = self.client.get(reverse('admin:stregsystem_sale_changelist'))

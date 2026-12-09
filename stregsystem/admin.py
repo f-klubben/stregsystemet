@@ -119,6 +119,9 @@ class SaleAdmin(BaseAdmin):
     def has_refund_sale_permission(self, request):
         return request.user.has_perm("stregsystem.refund_sale")
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     actions = [refund_sales]
     search_fields = ['^member__username', '=product__id', 'product__name']
     valid_lookups = 'member'
@@ -173,13 +176,6 @@ class SaleAdmin(BaseAdmin):
 
     get_room_name.short_description = "Room"
     get_room_name.admin_order_field = "room__name"
-
-    def delete_model(self, request, obj):
-        if not obj.is_refunded():
-            transaction = PayTransaction(obj.price)
-            obj.member.rollback(transaction)
-            obj.member.save()
-        super(SaleAdmin, self).delete_model(request, obj)
 
     def save_model(self, request, obj, form, change):
         if change:
