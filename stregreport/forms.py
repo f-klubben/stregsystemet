@@ -96,15 +96,6 @@ class SalesReportForm(forms.Form):
         widget=forms.DateInput(format=DATE_FORMAT, attrs={'class': 'vDateField', 'size': 10}),
     )
 
-    round_minutes = forms.IntegerField(
-        label="Runde (minutter)",
-        required=False,
-        min_value=1,
-        max_value=60,
-        widget=forms.NumberInput(attrs={'style': 'width: 4em'}),
-        help_text="Køb fra samme person med mindre end så mange minutter imellem regnes som én runde (til en gruppe).",
-    )
-
     def clean(self):
         cleaned = super().clean()
         from_date, to_date = cleaned.get('from_date'), cleaned.get('to_date')

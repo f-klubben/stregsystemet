@@ -17,9 +17,6 @@ from stregsystem.models import Category, Member, Product, Sale
 from stregreport.models import BreadRazzia, RazziaEntryOld
 from stregsystem.templatetags.stregsystem_extras import money
 
-# Purchases by one member closer than this are one round (bought for a group), used for estimating cups
-DEFAULT_ROUND_MINUTES = 5
-
 
 @permission_required("stregsystem.access_sales_reports")
 def reports(request):
@@ -34,14 +31,13 @@ def sales(request):
     today = timezone.localdate()
     form = SalesReportForm(
         request.POST if request.method == 'POST' else None,
-        initial={'from_date': today.replace(day=1), 'to_date': today, 'round_minutes': DEFAULT_ROUND_MINUTES},
+        initial={'from_date': today.replace(day=1), 'to_date': today},
     )
     context = {'form': form}
     if form.is_valid():
         from_date = form.cleaned_data['from_date']
         to_date = form.cleaned_data['to_date']
-        round_minutes = form.cleaned_data['round_minutes'] or DEFAULT_ROUND_MINUTES
-        context.update(sales_report(form.selected_products(), from_date, to_date, round_minutes))
+        context.update(sales_report(form.selected_products(), from_date, to_date))
         context.update({'from_date': from_date, 'to_date': to_date})
     return render(request, 'admin/stregsystem/report/sales.html', context)
 
@@ -261,17 +257,14 @@ def ranks(request, year=None):
 ranks = staff_member_required(ranks)
 
 
-def sales_report(products, from_date, to_date, round_minutes=DEFAULT_ROUND_MINUTES):
+def sales_report(products, from_date, to_date):
     """Sales of the given products in the whole local (Europe/Copenhagen) days from_date..to_date, both included."""
     period_start = _start_of_local_day(from_date)
     period_end = _start_of_local_day(to_date + datetime.timedelta(days=1))
     ids = [p.pk for p in products]
     purchases = group_into_purchases(ids, period_start, period_end)
-    # Only products handed out in a cup count towards the cup estimate
-    cup_products = [p for p in products if p.comes_with_cup]
-    cup_product_ids = {p.pk for p in cup_products}
 
-    purchases_per_product = Counter(product_id for _, product_id, _, _ in purchases)
+    purchases_per_product = Counter(product_id for product_id, _, _ in purchases)
     result = Product.objects.filter(
         id__in=ids,
         sale__timestamp__gte=period_start,
@@ -295,11 +288,6 @@ def sales_report(products, from_date, to_date, round_minutes=DEFAULT_ROUND_MINUT
         'daily_rows': daily_rows,
         'daily_totals': daily_totals,
         'purchase_sizes': purchase_sizes(daily_products, purchases),
-        'cup_products': cup_products,
-        'cup_estimate': estimate_cups(
-            [p for p in purchases if p[1] in cup_product_ids], datetime.timedelta(minutes=round_minutes)
-        ),
-        'round_minutes': round_minutes,
     }
 
 
@@ -312,7 +300,7 @@ def group_into_purchases(ids, period_start, period_end):
     """
     Groups the sales of the given products in [period_start, period_end) into purchases.
 
-    Returns a list of (member_id, product_id, timestamp of first sale, number of units bought).
+    Returns a list of (product_id, timestamp of first sale, number of units bought).
     """
     sales = (
         Sale.objects.filter(product_id__in=ids, timestamp__gte=period_start, timestamp__lt=period_end)
@@ -328,9 +316,9 @@ def group_into_purchases(ids, period_start, period_end):
             and previous[1] == product_id
             and timestamp - previous[2] <= PURCHASE_MAX_GAP
         ):
-            purchases[-1][3] += 1
+            purchases[-1][2] += 1
         else:
-            purchases.append([member_id, product_id, timestamp, 1])
+            purchases.append([product_id, timestamp, 1])
         previous = (member_id, product_id, timestamp)
     return [tuple(p) for p in purchases]
 
@@ -355,7 +343,7 @@ def sales_per_day(ids, purchases):
     products = [(i, names[i]) for i in product_ids]
 
     per_day = {}
-    for _, product_id, timestamp, units in purchases:
+    for product_id, timestamp, units in purchases:
         day = timezone.localtime(timestamp).date()
         counts = per_day.setdefault(day, {}).setdefault(product_id, [0, 0])
         counts[0] += units
@@ -382,48 +370,9 @@ def purchase_sizes(products, purchases):
     smallest size first.
     """
     sizes = {}
-    for _, product_id, _, units in purchases:
+    for product_id, _, units in purchases:
         sizes.setdefault(units, Counter())[product_id] += 1
     return [(size, [sizes[size][pid] for pid, _ in products], sum(sizes[size].values())) for size in sorted(sizes)]
-
-
-def estimate_cups(purchases, round_gap):
-    """
-    Estimates how many cups were handed out for the given purchases (of products that come with a cup).
-
-    Model: everybody keeps and refills their own cup. Purchases by one member less than round_gap apart
-    (counted from the previous purchase) are one round, bought for a group, so each unit is a different person.
-    A member's cups for a day are therefore the units in their largest round that day.
-
-    Returns (rows, totals) where rows is a list of
-    (date, unique buyers, units sold, estimated cups) per local day, oldest first,
-    and totals is (sum of daily unique buyers, units sold, estimated cups).
-    Unique buyers is the least possible number of cups, units sold the most.
-    """
-    purchases_by_member_day = {}
-    for member_id, _, timestamp, units in purchases:
-        key = (timezone.localtime(timestamp).date(), member_id)
-        purchases_by_member_day.setdefault(key, []).append((timestamp, units))
-
-    per_day = {}
-    for (day, _), member_purchases in purchases_by_member_day.items():
-        member_purchases.sort()
-        largest_round = 0
-        current_round = 0
-        previous_time = None
-        for timestamp, units in member_purchases:
-            if previous_time is not None and timestamp - previous_time < round_gap:
-                current_round += units
-            else:
-                current_round = units
-            largest_round = max(largest_round, current_round)
-            previous_time = timestamp
-        buyers, units_sold, cups = per_day.get(day, (0, 0, 0))
-        per_day[day] = (buyers + 1, units_sold + sum(u for _, u in member_purchases), cups + largest_round)
-
-    rows = [(day,) + per_day[day] for day in sorted(per_day)]
-    totals = tuple(sum(row[i] for row in rows) for i in (1, 2, 3))
-    return rows, totals
 
 
 # renders stats for the year starting at first friday in december (year - 1) to the first friday in december (year)

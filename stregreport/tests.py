@@ -261,9 +261,6 @@ class PurchaseCountTests(TestCase):
         self.jokke = Member.objects.get(pk=1)
         self.flan = Product.objects.get(pk=2)
         self.beer = Product.objects.get(pk=123)
-        self.beer.comes_with_cup = True
-        self.beer.save()
-        self.porter = Product.objects.get(pk=1)  # no cup
 
     def _buy(self, member, products, when=None):
         order = Order.from_products(member=member, room=self.room, products=products)
@@ -273,84 +270,11 @@ class PurchaseCountTests(TestCase):
             with freeze_time(when):
                 order.execute()
 
-    def _report(self, products, date, to_date=None, round_minutes=""):
+    def _report(self, products, date):
         return self.client.post(
             reverse("salesreporting"),
-            {"products": products, "from_date": date, "to_date": to_date or date, "round_minutes": round_minutes},
+            {"products": products, "from_date": date, "to_date": date},
         )
-
-    def _bar_night(self):
-        # kresten buys for a group of 4, then refills his own cup twice
-        self._buy(self.kresten, [self.beer] * 4, "2024-01-10T19:00:00Z")
-        self._buy(self.kresten, [self.beer], "2024-01-10T19:30:00Z")
-        self._buy(self.kresten, [self.beer], "2024-01-10T20:00:00Z")
-        # jokke buys one for himself and, two minutes later, one for a friend, then refills later
-        self._buy(self.jokke, [self.beer], "2024-01-10T19:00:00Z")
-        self._buy(self.jokke, [self.beer], "2024-01-10T19:02:00Z")
-        self._buy(self.jokke, [self.beer], "2024-01-10T20:00:00Z")
-
-    def test_cup_estimate_uses_largest_round_per_person(self):
-        self._bar_night()
-
-        response = self._report(["123"], "10-01-2024")
-
-        rows, totals = response.context["cup_estimate"]
-        # (day, unique buyers, units sold, estimated cups): kresten 4 cups, jokke 2 cups
-        self.assertEqual(rows, [(datetime.date(2024, 1, 10), 2, 9, 6)])
-        self.assertEqual(totals, (2, 9, 6))
-        self.assertEqual(response.context["round_minutes"], 5)
-
-    def test_shorter_round_window_splits_rounds(self):
-        self._bar_night()
-
-        response = self._report(["123"], "10-01-2024", round_minutes="1")
-
-        # jokke's purchases two minutes apart are now separate, so he only has his own cup
-        self.assertEqual(response.context["cup_estimate"][1], (2, 9, 5))
-
-    def test_cups_are_estimated_per_day(self):
-        self._buy(self.kresten, [self.beer] * 2, "2024-01-10T19:00:00Z")
-        self._buy(self.kresten, [self.beer], "2024-01-11T19:00:00Z")
-
-        response = self._report(["123"], "10-01-2024", "11-01-2024")
-
-        rows, totals = response.context["cup_estimate"]
-        self.assertEqual(rows, [(datetime.date(2024, 1, 10), 1, 2, 2), (datetime.date(2024, 1, 11), 1, 1, 1)])
-        self.assertEqual(totals, (2, 3, 3))
-
-    def test_selected_products_share_cups(self):
-        self.flan.comes_with_cup = True
-        self.flan.save()
-        self._buy(self.kresten, [self.beer], "2024-01-10T19:00:00Z")
-        self._buy(self.kresten, [self.flan], "2024-01-10T19:01:00Z")
-
-        response = self._report(["123", "2"], "10-01-2024")
-
-        self.assertEqual(response.context["cup_estimate"][1], (1, 2, 2))
-
-    def test_products_without_cup_are_not_counted(self):
-        self._buy(self.kresten, [self.beer], "2024-01-10T19:00:00Z")
-        self._buy(self.kresten, [self.porter] * 3, "2024-01-10T19:01:00Z")  # e.g. Somersby: no cup
-
-        response = self._report(["123", "1"], "10-01-2024")
-
-        self.assertEqual(response.context["cup_products"], [self.beer])
-        self.assertEqual(response.context["cup_estimate"][1], (1, 1, 1))
-        # the other tables still count everything
-        self.assertEqual(response.context["daily_totals"][-1], (4, 2))
-
-    def test_no_cup_products_selected(self):
-        self._buy(self.kresten, [self.porter] * 3, "2024-01-10T19:00:00Z")
-
-        response = self._report(["1"], "10-01-2024")
-
-        self.assertEqual(response.context["cup_estimate"], ([], (0, 0, 0)))
-        self.assertContains(response, "Ingen af de valgte produkter udleveres i en kop.")
-
-    def test_invalid_round_window_is_rejected(self):
-        response = self._report(["123"], "10-01-2024", round_minutes="0")
-
-        self.assertIn("round_minutes", response.context["form"].errors)
 
     def test_buying_several_at_once_is_one_purchase(self):
         self._buy(self.kresten, [self.beer] * 4, "2024-01-10T12:00:00Z")  # beer:4

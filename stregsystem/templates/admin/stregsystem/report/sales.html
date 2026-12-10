@@ -35,9 +35,6 @@ django.formats.DATE_INPUT_FORMATS = ['%d-%m-%Y'];
 	<label for="{{ form.products.id_for_label }}" class="required">Produkter:</label>
 	<p>{{ form.products }}</p>
 	{{ form.products.errors }}
-	<label for="{{ form.round_minutes.id_for_label }}">{{ form.round_minutes.label }}:</label>
-	<p>{{ form.round_minutes }} <small>{{ form.round_minutes.help_text }}</small></p>
-	{{ form.round_minutes.errors }}
 	<input type="submit" value="Vis">
 	<input type="button" value="I dag" onclick="setSingleDay(0)">
 	<input type="button" value="I går" onclick="setSingleDay(1)">
@@ -123,48 +120,6 @@ $(document).on('paste', '.select2-search__field', function (e) {
 </tr>
 {% endfor %}
 </table>
-
-<br />
-<h2>Estimeret antal kopper</h2>
-{% with rows=cup_estimate.0 totals=cup_estimate.1 %}
-{% if not cup_products %}
-<p>Ingen af de valgte produkter udleveres i en kop. Sæt flueben i "Comes with cup" på produktet i admin for at tælle det med.</p>
-{% else %}
-<p>Tæller kun produkter der udleveres i en kop:
-{% for product in cup_products %}{{product.name}} ({{product.pk}}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
-{% endif %}
-{% if rows %}
-<table border="1" cellspacing="2" cellpadding="2">
-<tr>
-	<th>Dato</th>
-	<th title="Mindst mulige antal kopper: hver køber har fået én kop">Unikke købere (min.)</th>
-	<th>Estimeret kopper</th>
-	<th title="Højst mulige antal kopper: én ny kop pr. solgt enhed">Stk. solgt (maks.)</th>
-</tr>
-{% for row in rows %}
-<tr>
-	<td>{{row.0|date:"D d-m-Y"}}</td>
-	<td style="text-align: right">{{row.1}}</td>
-	<td style="text-align: right"><b>{{row.3}}</b></td>
-	<td style="text-align: right">{{row.2}}</td>
-</tr>
-{% endfor %}
-<tr>
-	<th>TOTAL</th>
-	<th style="text-align: right">{{totals.0}}</th>
-	<th style="text-align: right">{{totals.2}}</th>
-	<th style="text-align: right">{{totals.1}}</th>
-</tr>
-</table>
-<p><small>
-	Antager at hver person genbruger sin egen kop resten af dagen. Køb fra samme person med under {{round_minutes}} min. imellem regnes som én runde til en gruppe
-	(fx fadøl:4, eller 4 enkeltkøb i træk), og hver enhed i runden er en kop til en ny person.
-	En persons kopper for dagen er dermed antallet i personens største runde.
-	Produkterne med kop regnes samlet: køber man fx to forskellige fadøl i samme runde, er det to kopper.
-	"Unikke købere" i TOTAL er summen af dagene.
-</small></p>
-{% endif %}
-{% endwith %}
 
 <br />
 <h2>Salg pr. dag ({{from_date|date:"d-m-Y"}} til {{to_date|date:"d-m-Y"}})</h2>
