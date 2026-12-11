@@ -1,0 +1,435 @@
+[
+  {
+    "model": "auth.group",
+    "pk": 701,
+    "fields": {
+      "name": "treo",
+      "permissions": []
+    }
+  },
+  {
+    "model": "auth.group",
+    "pk": 702,
+    "fields": {
+      "name": "fit",
+      "permissions": []
+    }
+  },
+  {
+    "model": "auth.user",
+    "pk": 701,
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "username": "ada",
+      "first_name": "Ada",
+      "last_name": "Lovelace",
+      "email": "ada@example.com",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2025-01-01T00:00:00Z",
+      "groups": [
+        701,
+        702
+      ],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "auth.user",
+    "pk": 707,
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "username": "grace",
+      "first_name": "Grace",
+      "last_name": "Hopper",
+      "email": "grace@example.com",
+      "is_staff": false,
+      "is_active": false,
+      "date_joined": "2025-01-01T00:00:00Z",
+      "groups": [
+        701
+      ],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "auth.user",
+    "pk": 708,
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "username": "heidi",
+      "first_name": "Heidi",
+      "last_name": "Hansen",
+      "email": "heidi@example.com",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2025-01-01T00:00:00Z",
+      "groups": [
+        702
+      ],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 701,
+    "fields": {
+      "active": true,
+      "username": "ada",
+      "year": "2025",
+      "firstname": "Ada",
+      "lastname": "Lovelace",
+      "gender": "F",
+      "email": "ada@example.com",
+      "want_spam": true,
+      "balance": 5000,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": 701,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 702,
+    "fields": {
+      "active": true,
+      "username": "bob",
+      "year": "2025",
+      "firstname": "Bob",
+      "lastname": "Bobby",
+      "gender": "M",
+      "email": "bob@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": null,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 703,
+    "fields": {
+      "active": true,
+      "username": "carol",
+      "year": "2025",
+      "firstname": "Carol",
+      "lastname": "Carlsen",
+      "gender": "F",
+      "email": "",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": null,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 704,
+    "fields": {
+      "active": false,
+      "username": "dave",
+      "year": "2025",
+      "firstname": "Dave",
+      "lastname": "Davidsen",
+      "gender": "M",
+      "email": "dave@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": null,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 705,
+    "fields": {
+      "active": true,
+      "username": "erin",
+      "year": "2025",
+      "firstname": "Erin",
+      "lastname": "Eriksen",
+      "gender": "F",
+      "email": "erin@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": false,
+      "paired_user": null,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 706,
+    "fields": {
+      "active": true,
+      "username": "frank",
+      "year": "2025",
+      "firstname": "Frank",
+      "lastname": "Franksen",
+      "gender": "M",
+      "email": "frank@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": null,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 707,
+    "fields": {
+      "active": true,
+      "username": "grace",
+      "year": "2025",
+      "firstname": "Grace",
+      "lastname": "Hopper",
+      "gender": "F",
+      "email": "grace@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": 707,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.member",
+    "pk": 708,
+    "fields": {
+      "active": true,
+      "username": "heidi",
+      "year": "2025",
+      "firstname": "Heidi",
+      "lastname": "Hansen",
+      "gender": "F",
+      "email": "heidi@example.com",
+      "want_spam": true,
+      "balance": 0,
+      "undo_count": 0,
+      "notes": "",
+      "signup_due_paid": true,
+      "paired_user": 708,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "stregsystem.pendingsignup",
+    "pk": 701,
+    "fields": {
+      "status": "U",
+      "member": 706,
+      "due": 20000,
+      "created_at": "2025-01-01T00:00:00Z",
+      "updated_at": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "sso.memberotprequest",
+    "pk": 701,
+    "fields": {
+      "member": 701,
+      "code": "12345",
+      "failed_attempts": 0,
+      "is_valid": true,
+      "created_at": "2035-01-01T00:00:00Z",
+      "updated_at": "2035-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "sso.memberotprequest",
+    "pk": 702,
+    "fields": {
+      "member": 702,
+      "code": "54321",
+      "failed_attempts": 0,
+      "is_valid": true,
+      "created_at": "2035-01-01T00:00:00Z",
+      "updated_at": "2035-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.application",
+    "pk": 701,
+    "fields": {
+      "client_id": "fappen",
+      "user": null,
+      "redirect_uris": "http://localhost:3000/callback",
+      "post_logout_redirect_uris": "",
+      "client_type": "public",
+      "authorization_grant_type": "authorization-code",
+      "client_secret": "",
+      "hash_client_secret": false,
+      "name": "Fappen",
+      "skip_authorization": false,
+      "algorithm": "RS256",
+      "allowed_origins": "",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.application",
+    "pk": 702,
+    "fields": {
+      "client_id": "hjemmeside",
+      "user": null,
+      "redirect_uris": "http://localhost:8000/oidc/callback",
+      "post_logout_redirect_uris": "",
+      "client_type": "confidential",
+      "authorization_grant_type": "authorization-code",
+      "client_secret": "hemmelig",
+      "hash_client_secret": false,
+      "name": "F-Klub-hjemmesiden",
+      "skip_authorization": false,
+      "algorithm": "RS256",
+      "allowed_origins": "",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.application",
+    "pk": 703,
+    "fields": {
+      "client_id": "gruppesynk",
+      "user": null,
+      "redirect_uris": "",
+      "post_logout_redirect_uris": "",
+      "client_type": "confidential",
+      "authorization_grant_type": "client-credentials",
+      "client_secret": "servicehemmelig",
+      "hash_client_secret": false,
+      "name": "Gruppe-synkronisering",
+      "skip_authorization": true,
+      "algorithm": "",
+      "allowed_origins": "",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.application",
+    "pk": 704,
+    "fields": {
+      "client_id": "legacy",
+      "user": null,
+      "redirect_uris": "http://localhost:3000/implicit",
+      "post_logout_redirect_uris": "",
+      "client_type": "public",
+      "authorization_grant_type": "implicit",
+      "client_secret": "",
+      "hash_client_secret": false,
+      "name": "Legacy SSO",
+      "skip_authorization": false,
+      "algorithm": "RS256",
+      "allowed_origins": "",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.accesstoken",
+    "pk": 701,
+    "fields": {
+      "user": 701,
+      "source_refresh_token": null,
+      "token": "fixture-access-fappen",
+      "id_token": null,
+      "application": 701,
+      "expires": "2035-01-01T00:00:00Z",
+      "scope": "openid profile groups",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.accesstoken",
+    "pk": 702,
+    "fields": {
+      "user": 701,
+      "source_refresh_token": null,
+      "token": "fixture-access-implicit",
+      "id_token": null,
+      "application": 704,
+      "expires": "2035-01-01T00:00:00Z",
+      "scope": "openid profile groups",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.accesstoken",
+    "pk": 703,
+    "fields": {
+      "user": null,
+      "source_refresh_token": null,
+      "token": "fixture-access-groups",
+      "id_token": null,
+      "application": 703,
+      "expires": "2035-01-01T00:00:00Z",
+      "scope": "group_members",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.accesstoken",
+    "pk": 704,
+    "fields": {
+      "user": null,
+      "source_refresh_token": null,
+      "token": "fixture-access-sales",
+      "id_token": null,
+      "application": 703,
+      "expires": "2035-01-01T00:00:00Z",
+      "scope": "perform_sale",
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "oauth2_provider.refreshtoken",
+    "pk": 701,
+    "fields": {
+      "user": 701,
+      "token": "fixture-refresh-fappen",
+      "application": 701,
+      "access_token": 701,
+      "revoked": null,
+      "created": "2025-01-01T00:00:00Z",
+      "updated": "2025-01-01T00:00:00Z"
+    }
+  }
+]
