@@ -379,6 +379,7 @@ class PasswordlessMemberBackendTests(BaseLoginTestCase):
 
 class GroupsClaimTests(TestCase):
     def setUp(self):
+        User.objects.create(username="unrelated_user")
         self.member = Member.objects.create(username="jeff", firstname="jeff", lastname="jefferson", gender="M")
         self.member.generate_companion_user()
         self.user = self.member.paired_user
@@ -390,7 +391,7 @@ class GroupsClaimTests(TestCase):
 
     def test_groups_claim_with_scope(self):
         claims = self._claims(["openid", "groups"])
-        self.assertEqual(claims["sub"], str(self.user.id))
+        self.assertEqual(claims["sub"], str(self.member.pk))
         self.assertEqual(claims["groups"], ["fit", "treo"])
 
     def test_groups_claim_requires_scope(self):
@@ -701,6 +702,7 @@ class ProviderFlowTestCase(OIDCEnabledTestCase):
     """Drives the real authorize -> login -> consent -> token exchange."""
 
     def setUp(self):
+        User.objects.create(username="unrelated_user")
         self.member = Member.objects.create(
             username="jeff", firstname="jeff", lastname="jefferson", gender="M", email="jeff@example.com"
         )
@@ -777,7 +779,7 @@ class ProviderFlowTestCase(OIDCEnabledTestCase):
 class ProviderFlowTests(ProviderFlowTestCase):
     def test_mints_an_id_token_for_the_member(self):
         claims = _jwt_claims(self._mint()["id_token"])
-        self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["sub"], str(self.member.pk))
         self.assertEqual(claims["username"], "jeff")
         self.assertEqual(claims["name"], "jeff jefferson")
 

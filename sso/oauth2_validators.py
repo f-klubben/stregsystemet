@@ -15,12 +15,15 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     # These describe a member, so they only make sense for a client acting as one.
     IDENTITY_SCOPES = frozenset({"openid", "profile", "groups"})
 
+    # These describe the whole club, so they only make sense for a service.
+    SERVICE_SCOPES = frozenset({"group_members"})
+
     def validate_scopes(self, client_id, scopes, client, request, *args, **kwargs):
         if not super().validate_scopes(client_id, scopes, client, request, *args, **kwargs):
             return False
         if request.grant_type == "client_credentials":
             return not self.IDENTITY_SCOPES.intersection(scopes)
-        return True
+        return not self.SERVICE_SCOPES.intersection(scopes)
 
     def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
         if not super().validate_refresh_token(refresh_token, client, request, *args, **kwargs):
@@ -51,7 +54,11 @@ class StregsystemOAuth2Validator(OAuth2Validator):
 
     def get_oidc_claims(self, token, token_handler, request):
         claims = super().get_oidc_claims(token, token_handler, request)
-        return {claim: value for claim, value in claims.items() if value is not None}
+        claims = {claim: value for claim, value in claims.items() if value is not None}
+        member = Member.from_user(request.user)
+        if "sub" in claims and member is not None:
+            claims["sub"] = str(member.pk)
+        return claims
 
     @classmethod
     def _member_username(cls, user):
