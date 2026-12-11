@@ -7,6 +7,7 @@ from collections import Counter
 from copy import deepcopy
 from unittest import mock
 from unittest.mock import patch, MagicMock
+from urllib.parse import parse_qs, quote, urlparse
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse
@@ -15,6 +16,7 @@ import pytz
 from oauth2_provider.models import AccessToken, Application, RefreshToken
 from django.utils.dateparse import parse_datetime
 import stregsystem.parser as parser
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
@@ -25,6 +27,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
+from jwcrypto import jwk
 from stregreport import views
 from stregsystem import admin
 from stregsystem import views as stregsystem_views
@@ -567,6 +570,77 @@ class UserInfoViewTests(TestCase):
 
         self.assertRedirects(response, userinfo_url, fetch_redirect_response=False)
         self.assertFalse(AccessToken.objects.filter(pk=access_token.pk).exists())
+
+    def test_revoke_a_session_minted_by_the_provider(self):
+        self.jokke.email = "jokke@example.com"
+        self.jokke.save()
+        self.jokke.generate_companion_user()
+        key = jwk.JWK.generate(kty="RSA", size=2048)
+        provider_settings = {
+            **settings.OAUTH2_PROVIDER,
+            "OIDC_ENABLED": True,
+            "OIDC_RSA_PRIVATE_KEY": key.export_to_pem(private_key=True, password=None).decode(),
+            "ALWAYS_RELOAD_OAUTHLIB_CORE": True,
+        }
+
+        with self.settings(OAUTH2_PROVIDER=provider_settings):
+            application = Application.objects.create(
+                name="Fappen",
+                client_type=Application.CLIENT_CONFIDENTIAL,
+                authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+                redirect_uris="http://localhost/cb",
+                client_secret="secret",
+                algorithm=Application.RS256_ALGORITHM,
+            )
+            scope = "openid profile groups"
+            self.client.force_login(self.jokke.paired_user)
+            authorize_url = (
+                f"{reverse('authorize')}?client_id={application.client_id}"
+                f"&response_type=code&scope={quote(scope)}&redirect_uri=http://localhost/cb&state=abc"
+            )
+            self.assertEqual(self.client.get(authorize_url).status_code, 200)
+            granted = self.client.post(
+                authorize_url,
+                {
+                    "client_id": application.client_id,
+                    "redirect_uri": "http://localhost/cb",
+                    "response_type": "code",
+                    "state": "abc",
+                    "scope": scope,
+                    "allow": "Authorize",
+                },
+            )
+            code = parse_qs(urlparse(granted["Location"]).query)["code"][0]
+            token_response = self.client.post(
+                reverse("oauth2_provider:token"),
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": "http://localhost/cb",
+                    "client_id": application.client_id,
+                    "client_secret": "secret",
+                },
+            )
+            self.assertEqual(token_response.status_code, 200, token_response.content)
+            access_token = AccessToken.objects.get(token=token_response.json()["access_token"])
+            refresh_token = RefreshToken.objects.get(access_token=access_token)
+
+        userinfo_url = reverse("userinfo", args=(self.room.id, self.jokke.id))
+        page = self.client.get(userinfo_url)
+        self.assertContains(page, "Fappen")
+        self.assertContains(page, scope)
+        self.assertContains(page, f'name="session_id" value="refresh:{refresh_token.id}"')
+
+        response = self.client.post(
+            reverse("revoke_session", args=(self.room.id, self.jokke.id)),
+            {"session_id": f"refresh:{refresh_token.id}"},
+        )
+
+        self.assertRedirects(response, userinfo_url, fetch_redirect_response=False)
+        refresh_token.refresh_from_db()
+        self.assertIsNotNone(refresh_token.revoked)
+        self.assertFalse(AccessToken.objects.filter(pk=access_token.pk).exists())
+        self.assertNotContains(self.client.get(userinfo_url), "Fappen")
 
     # @INCOMPLETE: Strictly speaking there are two more variables here. Are
     # they actually necessary, since we don't allow people to go negative
