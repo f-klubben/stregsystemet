@@ -18,11 +18,12 @@ from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import permission_required, login_required
+from django.contrib.auth.models import Group
 from django.core import management
 from django.core.exceptions import ValidationError
 from django.db.models import Q, Count, Sum, QuerySet
 from django.forms import modelformset_factory
-from django.http import HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
+from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -30,6 +31,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django_select2 import forms as s2forms
 from oauth2_provider.models import AccessToken, RefreshToken
+from sso.auth_backends import sso_blocker
 
 from stregreport.views import fjule_party
 
@@ -1306,3 +1308,26 @@ def api_version(request):
             'api_version': settings.STREGSYSTEM_API_VERSION,
         }
     )
+
+
+def get_group_members(request):
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    access = AccessToken.objects.filter(token=token).first()
+    if access is None or access.is_expired():
+        return HttpResponse(status=401)
+    if not access.allow_scopes(["group_members"]):
+        return HttpResponse(status=403)
+
+    groups = {group.name: [] for group in Group.objects.order_by("name")}
+    members = (
+        Member.objects.filter(paired_user__isnull=False, paired_user__is_active=True)
+        .select_related("paired_user")
+        .prefetch_related("paired_user__groups")
+    )
+    for member in members:
+        if sso_blocker(member):
+            continue
+        for group in member.paired_user.groups.all():
+            groups.setdefault(group.name, []).append(member.pk)
+
+    return JsonResponse({"groups": groups})

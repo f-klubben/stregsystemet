@@ -613,7 +613,7 @@ class ScopeTests(TestCase):
             response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertEqual(
             set(response.json()["scopes_supported"]),
-            {"openid", "profile", "groups", "sales", "perform_sale"},
+            {"openid", "profile", "groups", "group_members", "sales", "perform_sale"},
         )
 
 
@@ -690,6 +690,51 @@ class ClientCredentialsScopeTests(OIDCEnabledTestCase):
         access_token = self._token("perform_sale").json()["access_token"]
         response = self.client.get(reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {access_token}")
         self.assertEqual(response.status_code, 401)
+
+
+class GroupMembersEndpointTests(OIDCEnabledTestCase):
+    def setUp(self):
+        User.objects.create(username="unrelated_user")
+        self.application = Application.objects.create(
+            name="syncer",
+            client_type=Application.CLIENT_CONFIDENTIAL,
+            authorization_grant_type=Application.GRANT_CLIENT_CREDENTIALS,
+            client_secret="secret",
+            algorithm=Application.RS256_ALGORITHM,
+        )
+        self.member = Member.objects.create(
+            username="jeff", firstname="jeff", lastname="jefferson", gender="M", email="jeff@example.com"
+        )
+        self.member.generate_companion_user()
+        self.member.paired_user.groups.add(Group.objects.create(name="treo"))
+        Group.objects.create(name="idle")
+
+    def _get(self, scope="group_members"):
+        token = self.client.post(
+            reverse("oauth2_provider:token"),
+            {
+                "grant_type": "client_credentials",
+                "client_id": self.application.client_id,
+                "client_secret": "secret",
+                "scope": scope,
+            },
+        ).json()["access_token"]
+        return self.client.get(reverse("api_group_members"), HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_lists_members_under_their_groups(self):
+        self.assertEqual(self._get().json(), {"groups": {"idle": [], "treo": [self.member.pk]}})
+
+    def test_leaves_out_members_who_cannot_log_in(self):
+        self.member.active = False
+        self.member.save()
+
+        self.assertEqual(self._get().json(), {"groups": {"idle": [], "treo": []}})
+
+    def test_requires_a_token(self):
+        self.assertEqual(self.client.get(reverse("api_group_members")).status_code, 401)
+
+    def test_requires_the_scope(self):
+        self.assertEqual(self._get("perform_sale").status_code, 403)
 
 
 def _jwt_claims(id_token):
@@ -786,6 +831,14 @@ class ProviderFlowTests(ProviderFlowTestCase):
     def test_groups_claim_reaches_the_id_token(self):
         self.user.groups.add(Group.objects.create(name="treo"))
         self.assertEqual(_jwt_claims(self._mint()["id_token"])["groups"], ["treo"])
+
+    def test_service_scope_is_not_grantable_through_a_login(self):
+        url = self._authorize_url("openid group_members")
+        self._login(url)
+
+        response = self.client.get(url)
+
+        self.assertEqual(parse_qs(urlparse(response["Location"]).query)["error"], ["invalid_scope"])
 
     def test_access_token_answers_userinfo(self):
         access_token = self._mint()["access_token"]

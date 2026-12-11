@@ -50,6 +50,7 @@ urlpatterns = [
     re_path(r'^api/sale/intent$', views.api_sale_intent, name="api_sale_intent"),
     re_path(r'^api/sale/intent/<uuid:intent_id>$', views.api_sale_intent_detailed_status, name="api_sale_intent_detailed_status"),
     re_path(r'^api/version$', views.api_version, name="api_version"),
+    re_path(r'^api/groups$', views.get_group_members, name="api_group_members"),
     re_path(r'^api/signup$', views.post_signup, name="api_signup"),
     re_path(r'^api/signup/status', views.get_signup_status, name="api_signup_status"),
 ]

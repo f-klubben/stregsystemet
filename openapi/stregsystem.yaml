@@ -28,6 +28,8 @@ tags:
       Once confirmed (or rejected/expired), the consumer is notified via a webhook callback.
   - name: Signup
     description: Related to registration of new members.
+  - name: Groups
+    description: Related to group membership across the club.
 paths:
   /api/version:
     get:
@@ -41,6 +43,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionInfo'
+  /api/groups:
+    get:
+      tags: [Groups]
+      summary: Get group memberships
+      description: |-
+        Lists every member's groups, keyed by group name, for services that mirror them.
+        Members who cannot use SSO are left out, and an empty list means nobody holds the group.
+      operationId: api_group_members
+      security:
+        - oauth2: ["group_members"]
+      responses:
+        '200':
+          description: Group memberships retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberships'
+        '401': {description: Missing or expired bearer token.}
+        '403': {description: The token does not carry the groups read scope.}
   /api/member:
     get:
       tags:
@@ -266,6 +287,10 @@ components:
             groups: Retrieve the groups the member belongs to
             sales: Retrieve the member's sale history
             perform_sale: Perform sales on behalf of the member
+        clientCredentials:
+          tokenUrl: https://stregsystem.fklub.dk/o/token/
+          scopes:
+            group_members: List the group memberships of every member
   examples:
     MemberNotFoundExample:
       summary: Member does not exist
@@ -638,6 +663,19 @@ components:
         api_version:
           type: string
           example: 1.1
+    GroupMemberships:
+      type: object
+      properties:
+        groups:
+          type: object
+          description: Group name to its member IDs.
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/member_id'
+      example:
+        groups:
+          TREO: [42]
     intent_id:
       type: string
       format: uuid

@@ -300,6 +300,7 @@ OAUTH2_PROVIDER = {
         # The identity claims are mapped to these scopes in sso/oauth2_validators.py
         "profile": "Retrieve the member identity claims",
         "groups": "Retrieve the groups the member belongs to",
+        "group_members": "List the group memberships of every member",
         "sales": "Retrieve the member's sale history",
         "perform_sale": "Perform sales on behalf of the member",
     },
