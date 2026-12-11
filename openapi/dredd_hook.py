@@ -1,5 +1,6 @@
 import dredd_hooks as hooks
 import json
+import requests
 from utils import update_query_parameter_values, update_dictionary_values, replace_json_dictionary_values
 
 not_found_parameter_values = {
@@ -12,10 +13,6 @@ skipped_endpoints = [
     "GET (400) /api/member/payment/qr?username=kresten", # Skipped: test can't be implemented properly in OpenAPI
     "GET (404) /api/sale/intent/a3f2c1d4-88b0-4e2a-9c3e-1f5b6d7e8a9b",
     "GET (200) /api/sale/intent/a3f2c1d4-88b0-4e2a-9c3e-1f5b6d7e8a9b",
-    # Skipped: needs a client-credentials token.
-    "GET (200) /api/groups",
-    "GET (401) /api/groups",
-    "GET (403) /api/groups",
 ]
 
 @hooks.before_each
@@ -49,3 +46,27 @@ def replace_4xx_parameter_values(transaction):
             print(f"Update endpoint path, from '{transaction['fullPath']}' to '{new_path}'")
             transaction['fullPath'] = new_path
             transaction['request']['uri'] = new_path
+
+
+def _service_token(transaction, scope):
+    endpoint = f"{transaction['protocol']}//{transaction['host']}:{transaction['port']}"
+    response = requests.post(
+        f"{endpoint}/o/token/",
+        data={"grant_type": "client_credentials", "client_id": "dredd", "client_secret": "dredd", "scope": scope},
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
+
+
+@hooks.before_each
+def authorize_group_members(transaction):
+    """The endpoint wants a service token, so send one matching the response under test."""
+    if transaction["fullPath"] != "/api/groups":
+        return
+
+    expected = transaction["expected"]["statusCode"]
+    if expected == "401":
+        token = "invalid"
+    else:
+        token = _service_token(transaction, "perform_sale" if expected == "403" else "group_members")
+    transaction["request"]["headers"]["Authorization"] = f"Bearer {token}"
