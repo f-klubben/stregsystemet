@@ -665,17 +665,13 @@ components:
           example: 1.1
     GroupMemberships:
       type: object
-      properties:
-        groups:
-          type: object
-          description: Group name to its member IDs.
-          additionalProperties:
-            type: array
-            items:
-              $ref: '#/components/schemas/member_id'
+      description: Group name to the member IDs that currently hold it.
+      additionalProperties:
+        type: array
+        items:
+          $ref: '#/components/schemas/member_id'
       example:
-        groups:
-          TREO: [42]
+        treo: [321]
     intent_id:
       type: string
       format: uuid

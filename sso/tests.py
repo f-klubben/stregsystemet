@@ -722,13 +722,13 @@ class GroupMembersEndpointTests(OIDCEnabledTestCase):
         return self.client.get(reverse("api_group_members"), HTTP_AUTHORIZATION=f"Bearer {token}")
 
     def test_lists_members_under_their_groups(self):
-        self.assertEqual(self._get().json(), {"groups": {"idle": [], "treo": [self.member.pk]}})
+        self.assertEqual(self._get().json(), {"idle": [], "treo": [self.member.pk]})
 
     def test_leaves_out_members_who_cannot_log_in(self):
         self.member.active = False
         self.member.save()
 
-        self.assertEqual(self._get().json(), {"groups": {"idle": [], "treo": []}})
+        self.assertEqual(self._get().json(), {"idle": [], "treo": []})
 
     def test_requires_a_token(self):
         self.assertEqual(self.client.get(reverse("api_group_members")).status_code, 401)

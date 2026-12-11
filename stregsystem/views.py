@@ -1330,4 +1330,4 @@ def get_group_members(request):
         for group in member.paired_user.groups.all():
             groups.setdefault(group.name, []).append(member.pk)
 
-    return JsonResponse({"groups": groups})
+    return JsonResponse(groups)
