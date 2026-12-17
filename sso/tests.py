@@ -1,6 +1,7 @@
 from django.test import TestCase
 from django.urls import reverse
 from django.conf import settings
+from django.contrib.auth.models import User
 
 from sso.auth_backends import PasswordlessMemberBackend
 from sso.models import MemberOTPRequest
@@ -252,3 +253,47 @@ class PasswordlessMemberBackendTests(BaseLoginTestCase):
     def test_get_user_missing_returns_none(self):
         result = self.backend.get_user(99999)
         self.assertIsNone(result)
+
+
+class AdminPasswordGateTests(BaseLoginTestCase):
+    """
+    An F-code session must never be an admin session, even for a volunteer whose account is staff.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.password = "very_secure"
+        self.staff_user = User.objects.create_user(username="volunteer", password=self.password, is_staff=True)
+        self.member.paired_user = self.staff_user
+        self.member.save()
+
+    def _login_with_fcode(self, member=None):
+        member = member or self.member
+        MemberOTPRequest.objects.create(member=member, code="12345")
+        self.client.post(
+            self.login_url,
+            {"stage": "2", "username": member.username, "otp": "F12345", "next": "/"},
+        )
+
+    def test_fcode_session_is_sent_to_admin_login(self):
+        self._login_with_fcode()
+        response = self.client.get("/admin/")
+        self.assertRedirects(response, "/admin/login/?next=/admin/", fetch_redirect_response=False)
+
+    def test_fcode_session_is_dropped(self):
+        self._login_with_fcode()
+        self.client.get("/admin/")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_non_staff_session_is_left_alone(self):
+        member = Member.objects.create(
+            username="jane", firstname="jane", lastname="doe", gender="F", email="jane@example.com"
+        )
+        member.generate_companion_user()
+        self._login_with_fcode(member)
+        self.client.get("/admin/")
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_password_session_reaches_admin(self):
+        self.assertTrue(self.client.login(username="volunteer", password=self.password))
+        self.assertEqual(self.client.get("/admin/").status_code, 200)
