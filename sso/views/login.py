@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Optional
 from urllib.parse import urlparse, parse_qs
 from oauth2_provider.models import Application
@@ -5,6 +6,7 @@ from oauth2_provider.models import Application
 from django.contrib.auth import login, authenticate
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.conf import settings
@@ -20,6 +22,14 @@ def _issue_otp(member: Member) -> str:
     otp = MemberOTPRequest.generate_otp_code()
     MemberOTPRequest.objects.create(member=member, code=otp)
     return otp
+
+
+def _current_otp_remaining_time(member: Member) -> int:
+    otp_request = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+    if otp_request is None:
+        return 0
+    expires_at = otp_request.created_at + timedelta(minutes=settings.SSO_CODE_DURATION_MIN)
+    return max(0, int((expires_at - timezone.now()).total_seconds()))
 
 
 def _send_otp_email(member: Member, otp: str, redirect_url: str) -> None:
@@ -101,15 +111,17 @@ class CustomLoginView(View):
             return render(request, self.template_name, locals())
 
         masked_email = member.masked_email
-        otp_ttl = settings.SSO_CODE_DURATION_MIN * 60
         otp_digits = range(1, MemberOTPRequest.OTP_DIGITS + 1)
 
         if stage == 1:  # Generate and send OTP
-            otp = _issue_otp(member)
-            _send_otp_email(member, otp, _describe_next(next))
+            existing = MemberOTPRequest.objects.filter(member=member, is_valid=True).exists()
+            if request.POST.get("resend") == "1" or not existing:
+                otp = _issue_otp(member)
+                _send_otp_email(member, otp, _describe_next(next))
+                messages.info(request, "En F-kode er blevet sendt til din mailadresse")
 
+            otp_remaining = _current_otp_remaining_time(member)
             stage = 2
-            messages.info(request, "En F-kode er blevet sendt til din mailadresse")
             return render(request, self.template_name, locals())
 
         # stage 2 submitted
@@ -129,6 +141,7 @@ class CustomLoginView(View):
                 )
             else:
                 messages.error(request, "Forkert F-kode. Dobbelttjek mailen og forsøg igen")
+            otp_remaining = _current_otp_remaining_time(member)
             return render(request, self.template_name, locals())
 
         login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")

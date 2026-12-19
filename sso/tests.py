@@ -101,11 +101,11 @@ class Stage1ViewTests(BaseLoginTestCase):
         self._post_stage1("jeff")
         self.assertEqual(MemberOTPRequest.objects.filter(member=self.member, is_valid=True).count(), 1)
 
-    def test_repeated_stage1_invalidates_previous_otp(self):
+    def test_repeated_stage1_reuses_existing_otp(self):
         self._post_stage1("jeff")
         self._post_stage1("jeff")
         self.assertEqual(MemberOTPRequest.objects.filter(member=self.member, is_valid=True).count(), 1)
-        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member, is_valid=False).count(), 1)
+        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member, is_valid=False).count(), 0)
 
     def test_member_without_email_returns_error(self):
         self.member.email = ""
@@ -217,7 +217,7 @@ class ResendOTPViewTests(BaseLoginTestCase):
         self.resend_url = self.login_url
 
     def _resend(self, username="jeff", next_url="/"):
-        return self.client.post(self.resend_url, {"stage": "1", "username": username, "next": next_url})
+        return self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": username, "next": next_url})
 
     def test_resend_invalidates_old_otp(self):
         self._resend()
