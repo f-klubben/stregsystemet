@@ -67,7 +67,6 @@
     <input type="hidden" name="stage" value="2"/>
     <input type="hidden" name="username" value="{{ username }}"/>
     {% if next %}<input type="hidden" name="next" value="{{ next }}"/>{% endif %}
-    <input type="hidden" name="otp" id="otp"/>
 
     <br>
     <label>F‑Code</label>
@@ -87,10 +86,11 @@
   </form>
 
 <div class="form-footer">
-    <span>Udløber om <strong id="countdown">15:00</strong></span>
+    <span id="expiry">Udløber om <strong id="countdown"></strong></span>
     <form method="POST" action="{% url 'sso_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" novalidate style="display:contents">
         {% csrf_token %}
         <input type="hidden" name="stage" value="1"/>
+        <input type="hidden" name="resend" value="1"/>
         <input type="hidden" name="username" value="{{ username }}"/>
         {% if next %}<input type="hidden" name="next" value="{{ next }}"/>{% endif %}
         <button type="submit" id="resend-btn" disabled>Gensend F-kode</button>
@@ -108,16 +108,12 @@
   const grid = document.getElementById('otp-grid');
   if (!grid) return;
 
-  const cells    = Array.from(grid.querySelectorAll('.digit-cell'));
-  const combined = document.getElementById('otp');
-  const form     = document.getElementById('otp-form');
-
-  const sync = () => combined.value = 'F' + cells.map(c => c.value).join('');
+  const cells = Array.from(grid.querySelectorAll('.digit-cell'));
+  const form  = document.getElementById('otp-form');
 
   cells.forEach((cell, i) => {
     cell.addEventListener('input', () => {
       cell.value = cell.value.replace(/\D/g, '').slice(-1);
-      sync();
       if (cell.value && i < cells.length - 1) cells[i + 1].focus();
       if (cells.every(c => c.value)) (form.requestSubmit ?? form.submit).call(form);
     });
@@ -126,7 +122,6 @@
       if (e.key === 'Backspace' && !cell.value && i > 0) {
         cells[i - 1].value = '';
         cells[i - 1].focus();
-        sync();
       }
       if (e.key === 'ArrowLeft'  && i > 0)               cells[i - 1].focus();
       if (e.key === 'ArrowRight' && i < cells.length - 1) cells[i + 1].focus();
@@ -137,20 +132,30 @@
       const digits = (e.clipboardData.getData('text')).replace(/\D/g, '').slice(0, 5);
       digits.split('').forEach((d, j) => cells[j] && (cells[j].value = d));
       cells[Math.min(digits.length, cells.length - 1)].focus();
-      sync();
       if (digits.length === 5) (form.requestSubmit ?? form.submit).call(form);
     });
   });
 
-  const el  = document.getElementById('countdown');
-  const btn = document.getElementById('resend-btn');
-  let s = {{ otp_ttl }};
+  const expiry = document.getElementById('expiry');
+  const el     = document.getElementById('countdown');
+  const btn    = document.getElementById('resend-btn');
+  const deadline = Date.now() + {{ otp_remaining }} * 1000;
 
-  const timer = setInterval(() => {
-    s--;
+  const render = () => {
+    const s = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    if (s === 0) {
+      clearInterval(timer);
+      expiry.textContent = 'F-koden er udløbet';
+      btn.disabled = false;
+      cells.forEach(c => c.disabled = true);
+      form.querySelector('button[type="submit"]').disabled = true;
+      return;
+    }
     el.textContent = `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-    if (s <= 0) { clearInterval(timer); el.textContent = 'Udløbet'; btn.disabled = false; }
-  }, 1000);
+  };
+
+  const timer = setInterval(render, 1000);
+  render();
 
   setTimeout(() => {
        btn.disabled = false;
