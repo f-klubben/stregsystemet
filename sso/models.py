@@ -21,9 +21,9 @@ class MemberOTPRequest(BaseModel):
         verbose_name = "OTP request"
         verbose_name_plural = "OTP requests"
 
-    @staticmethod
-    def current_for(member: Member):
-        return MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+    @classmethod
+    def current_for(cls, member: Member):
+        return cls.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
 
     @classmethod
     def generate_otp_code(cls) -> str:
