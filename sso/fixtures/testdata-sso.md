@@ -1,59 +1,88 @@
-The [accompanying fixture](./testdata-sso.json) loads everything the SSO/OIDC provider needs, without touching existing members:
+# SSO test data
 
 ```sh
 python manage.py loaddata sso/fixtures/testdata-sso.json
+python manage.py generatekey
 ```
 
-It is standalone. It needs no other fixture, but OIDC endpoints are only served once a signing key exists (`python manage.py generatekey`, or `OIDC_RSA_PRIVATE_KEY` / `OIDC_RSA_PRIVATE_KEY_FILE`).
+Fixed PKs 701-708: loading overwrites any existing `auth_user`, `auth_group`, `stregsystem_member`, `stregsystem_pendingsignup`, `sso_memberotprequest` and `oauth2_provider_*` rows with those PKs. Group names `treo` and `fit` must not already exist.
 
 ## Members
 
-| Username | Eligible | WHY? |
-|---|---|---|
-| `ada` | yes | Paid, approved, has a companion user in `treo` and `fit`, and active provider sessions |
-| `bob` | yes | Has no companion user, so completing the OTP login creates `auth_702` (holds the valid OTP below) |
-| `carol` | no | Has no email address |
-| `dave` | no | Is deactivated (`active = false`) |
-| `erin` | no | Has not paid the signup due |
-| `frank` | no | Has an unapproved pending signup |
-| `grace` | no | Is eligible, but her companion user is deactivated (`is_active = false`) |
-| `heidi` | yes | Paid, approved, has a companion user in `fit` |
+| PK | Username | Stage 1 | Login | Data |
+|---|---|---|---|---|
+| 701 | `ada` | pass | yes | `signup_due_paid`, approved, companion user 701 (`treo`, `fit`), OTP row, tokens |
+| 702 | `bob` | pass | yes | companion user created on first login; OTP row |
+| 703 | `carol` | rejected | — | no email |
+| 704 | `dave` | rejected | — | `active = false` |
+| 705 | `erin` | rejected | — | `signup_due_paid = false` |
+| 706 | `frank` | rejected | — | `PendingSignup` 701, status `U` |
+| 707 | `grace` | code mailed | no | companion user 707 is `is_active = false` |
+| 708 | `heidi` | code mailed | yes | companion user 708 (`fit`); no OTP row, code is mailed |
+
+`carol`/`dave`/`erin`/`frank` get an error message on stage 1. `grace`/`heidi` get a fresh random code printed to server output (no fixture OTP row).
+
+## Companion users (`auth_user`)
+
+| PK | Username | Active | Groups | Member |
+|---|---|---|---|---|
+| 701 | `ada` | yes | `treo`, `fit` | 701 |
+| 707 | `grace` | no | `treo` | 707 |
+| 708 | `heidi` | yes | `fit` | 708 |
+
+`bob` has none; first successful OTP login creates one with the next free PK.
 
 ## OTP requests
 
-| Member | Code | WHY? |
-|---|---|---|
-| `ada` | `F-12345` | Log in as an existing companion user |
-| `bob` | `F-54321` | Log in and exercise companion-user creation |
+| PK | Member | Code | `created_at` |
+|---|---|---|---|
+| 701 | `ada` | `12345` | `2035-01-01T00:00:00Z` |
+| 702 | `bob` | `54321` | `2035-01-01T00:00:00Z` |
 
-`created_at` is stamped in the future, so the 15-minute freshness check never invalidates these requests. Loading the fixture therefore keeps both logins usable; a plain stage-1 login replaces them with a freshly mailed code (printed to the server output).
+Entered as `F-12345` / `F-54321` (UI prefix `F` is fixed; stored code is 5 digits). Stage 1 reuses these rows without mailing, so the codes work as loaded. Each login sets `is_valid = false`; reload the fixture to reuse. The 2035 timestamp keeps them unexpired; the form countdown shows the remaining time to 2035.
 
 ## OAuth applications
 
-| Name | Client id | Secret | Type | Grant | Redirect URI | WHY? |
-|---|---|---|---|---|---|---|
-| Fappen | `fappen` | — | public | authorization-code | `http://localhost:3000/callback` | PKCE-required client for the full login flow (send an S256 `code_challenge`) |
-| F-Klub-hjemmesiden | `hjemmeside` | `hemmelig` | confidential | authorization-code | `http://localhost:8000/oidc/callback` | Server-side client, no PKCE |
-| Gruppe-synkronisering | `gruppesynk` | `servicehemmelig` | confidential | client-credentials | — | Machine-to-machine client for `/api/groups` |
-| Legacy SSO | `legacy` | — | public | implicit | `http://localhost:3000/implicit` | Holds a session without a refresh token |
+| PK | Client id | Secret | Type | Grant | Redirect URI |
+|---|---|---|---|---|---|
+| 701 | `fappen` | — | public | authorization-code | `http://localhost:3000/callback` |
+| 702 | `hjemmeside` | `hemmelig` | confidential | authorization-code | `http://localhost:8000/oidc/callback` |
+| 703 | `gruppesynk` | `servicehemmelig` | confidential | client-credentials | — |
+| 704 | `legacy` | — | public | implicit | `http://localhost:3000/implicit` |
+
+`fappen` requires PKCE (S256 `code_challenge`); `hjemmeside` does not.
 
 ## Tokens
 
-| Token | User | Application | Scope | WHY? |
-|---|---|---|---|---|
-| `fixture-access-fappen` | `ada` | Fappen | `openid profile groups` | The access token behind the revocable session |
-| `fixture-refresh-fappen` | `ada` | Fappen | `openid profile groups` | Shows up as `refresh:701` on Ada's userinfo page |
-| `fixture-access-implicit` | `ada` | Legacy SSO | `openid profile groups` | Shows up as `access:702` and is revoked as an access token |
-| `fixture-access-groups` | — | Gruppe-synkronisering | `group_members` | Accepted by `/api/groups` |
-| `fixture-access-sales` | — | Gruppe-synkronisering | `perform_sale` | Rejected by `/api/groups` with 403 |
+All expire `2035-01-01T00:00:00Z`.
 
-The tokens expire in 2035, so they keep working after a reload.
+| PK | Kind | Token | User | Application | Scope |
+|---|---|---|---|---|---|
+| 701 | access | `fixture-access-fappen` | `ada` | `fappen` | `openid profile groups` |
+| 702 | access | `fixture-access-implicit` | `ada` | `legacy` | `openid profile groups` |
+| 703 | access | `fixture-access-groups` | — | `gruppesynk` | `group_members` |
+| 704 | access | `fixture-access-sales` | — | `gruppesynk` | `perform_sale` |
+| 701 | refresh | `fixture-refresh-fappen` | `ada` | `fappen` | access token 701 |
+
+Revoked sessions on `menu_userinfo`: refresh 701 (`refresh:701`), access 702 (`access:702`, no refresh token). Refresh 701 has `access_token = 701`, so revoking it leaves access token 701 valid until expiry.
+
+## Commands
 
 ```sh
 curl -H "Authorization: Bearer fixture-access-groups" http://localhost:8000/api/groups
 # {"fit": [701, 708], "treo": [701]}
+
+curl -i -H "Authorization: Bearer fixture-access-sales" http://localhost:8000/api/groups
+# 403 (access token scope is perform_sale, not group_members)
+
+curl -i -H "Authorization: Bearer fixture-access-fappen" http://localhost:8000/api/groups
+# 403
 ```
 
-Ada's sessions are listed (and can be revoked) at `/stregsystem/<room_id>/user/701/`, given a room from the database.
+`/stregsystem/<room_id>/user/701/` needs a `Room` PK; the fixture creates none:
 
-An ID token minted for `ada` through `fappen` carries `sub` `701`, `username` `ada`, `name` `Ada Lovelace` and `groups` `["fit", "treo"]`.
+```sh
+python manage.py shell -c "from stregsystem.models import Room; Room.objects.get_or_create(pk=1, defaults={'name': 'test', 'description': 'test'})"
+```
+
+ID token for `ada` via `fappen`: `sub` `701`, `username` `ada`, `name` `Ada Lovelace`, `groups` `["fit", "treo"]`.
