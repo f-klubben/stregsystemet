@@ -27,6 +27,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYPROJECT_PATH = os.path.join(BASE_DIR, "pyproject.toml")
 SSO_CODE_DURATION_MIN = 15
 SSO_MAX_ATTEMPTS = 3
+SSO_RESEND_COOLDOWN_S = 5
 
 # @UPGRADE remove the specific unicode "u" here when we finalize the upgrade to
 # python3. It's only required to satisfy python2 StringIO

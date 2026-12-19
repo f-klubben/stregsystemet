@@ -114,8 +114,11 @@ class CustomLoginView(View):
         otp_digits = range(1, MemberOTPRequest.OTP_DIGITS + 1)
 
         if stage == 1:  # Generate and send OTP
-            existing = MemberOTPRequest.objects.filter(member=member, is_valid=True).exists()
-            if request.POST.get("resend") == "1" or not existing:
+            existing = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+            cooldown_passed = existing is None or existing.created_at <= timezone.now() - timedelta(
+                seconds=settings.SSO_RESEND_COOLDOWN_S
+            )
+            if existing is None or (request.POST.get("resend") == "1" and cooldown_passed):
                 otp = _issue_otp(member)
                 _send_otp_email(member, otp, _describe_next(next))
                 messages.info(request, "En F-kode er blevet sendt til din mailadresse")

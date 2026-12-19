@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlparse
@@ -9,6 +10,7 @@ from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import override_settings, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from django.conf import settings
 from jwcrypto import jwk
 from oauth2_provider.models import Application
@@ -217,7 +219,16 @@ class ResendOTPViewTests(BaseLoginTestCase):
         self.resend_url = self.login_url
 
     def _resend(self, username="jeff", next_url="/"):
+        MemberOTPRequest.objects.filter(member=self.member, is_valid=True).update(
+            created_at=timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_S)
+        )
         return self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": username, "next": next_url})
+
+    def test_resend_within_cooldown_reuses_otp(self):
+        response = self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": "jeff", "next": "/"})
+        self.assertEqual(response.context["stage"], 2)
+        self.assertEqual(MemberOTPRequest.objects.get(member=self.member, is_valid=True).code, self.original_otp)
+        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 1)
 
     def test_resend_invalidates_old_otp(self):
         self._resend()
