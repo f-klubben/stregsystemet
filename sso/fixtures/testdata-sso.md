@@ -1,5 +1,7 @@
 # SSO test data
 
+Login at http://localhost:8000/ffo/login/ (`ada`: `F-12345`, `bob`: `F-54321`; other members: see table below).
+
 ```sh
 python manage.py loaddata sso/fixtures/testdata-sso.json
 python manage.py generatekey
