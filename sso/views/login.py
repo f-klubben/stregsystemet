@@ -112,29 +112,27 @@ class CustomLoginView(View):
             messages.info(request, "En F-kode er blevet sendt til din mailadresse")
             return render(request, self.template_name, locals())
 
-        if stage == 2:  # Try to validate OTP
-            otp = request.POST.get("otp", "")
-            # Fallback: combine individual otp_1 through otp_5 fields
-            if not otp:
-                otp = "".join(request.POST.get(f"otp_{i}", "") for i in range(1, MemberOTPRequest.OTP_DIGITS + 1))
+        # stage 2 submitted
+        otp = request.POST.get("otp", "")
+        # Fallback: combine individual otp_1 through otp_5 fields
+        if not otp:
+            otp = "".join(request.POST.get(f"otp_{i}", "") for i in range(1, MemberOTPRequest.OTP_DIGITS + 1))
 
-            user = authenticate(request, username=username, otp=otp)
+        user = authenticate(request, username=username, otp=otp)
 
-            if user is None:
-                otp_request = (
-                    MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+        if user is None:
+            otp_request = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+
+            if otp_request is None or otp_request.failed_attempts >= settings.SSO_MAX_ATTEMPTS:
+                fresh_otp = _issue_otp(member)
+                _send_otp_email(member, fresh_otp, _describe_next(next))
+                messages.error(
+                    request,
+                    "For mange forkerte forsøg. Vi har sendt en ny F-kode",
                 )
+            else:
+                messages.error(request, "Forkert F-kode. Dobbelttjek mailen og forsøg igen")
+            return render(request, self.template_name, locals())
 
-                if otp_request is None or otp_request.failed_attempts >= settings.SSO_MAX_ATTEMPTS:
-                    fresh_otp = _issue_otp(member)
-                    _send_otp_email(member, fresh_otp, _describe_next(next))
-                    messages.error(
-                        request,
-                        "For mange forkerte forsøg. Vi har sendt en ny F-kode",
-                    )
-                else:
-                    messages.error(request, "Forkert F-kode. Dobbelttjek mailen og forsøg igen")
-                return render(request, self.template_name, locals())
-
-            login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")
-            return redirect(next)
+        login(request, user, backend="sso.auth_backends.PasswordlessMemberBackend")
+        return redirect(next)
