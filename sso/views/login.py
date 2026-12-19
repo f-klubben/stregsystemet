@@ -25,7 +25,7 @@ def _issue_otp(member: Member) -> str:
 
 
 def _current_otp_remaining_time(member: Member) -> int:
-    otp_request = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+    otp_request = MemberOTPRequest.current_for(member)
     if otp_request is None:
         return 0
     expires_at = otp_request.created_at + timedelta(minutes=settings.SSO_CODE_DURATION_MIN)
@@ -114,7 +114,7 @@ class CustomLoginView(View):
         otp_digits = range(1, MemberOTPRequest.OTP_DIGITS + 1)
 
         if stage == 1:  # Generate and send OTP
-            existing = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+            existing = MemberOTPRequest.current_for(member)
             cooldown_passed = existing is None or existing.created_at <= timezone.now() - timedelta(
                 seconds=settings.SSO_RESEND_COOLDOWN_S
             )
@@ -133,7 +133,7 @@ class CustomLoginView(View):
         user = authenticate(request, username=username, otp=otp)
 
         if user is None:
-            otp_request = MemberOTPRequest.objects.filter(member=member, is_valid=True).order_by("-created_at").first()
+            otp_request = MemberOTPRequest.current_for(member)
 
             if otp_request is None or otp_request.failed_attempts >= settings.SSO_MAX_ATTEMPTS:
                 fresh_otp = _issue_otp(member)
