@@ -418,7 +418,7 @@ class Member(BaseModel):  # id automatisk...
         if user is None or not user.is_authenticated:
             return None
 
-        return cls.objects.filter(paired_user=user).order_by('pk').first()
+        return cls.objects.filter(paired_user=user).first()
 
     @transaction.atomic
     def generate_companion_user(self):
