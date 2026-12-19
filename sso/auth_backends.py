@@ -2,13 +2,13 @@ import hmac
 from datetime import timedelta
 from typing import Optional
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
 from sso.models import MemberOTPRequest
 from stregsystem.models import Member
-from django.conf import settings
 
 
 class PasswordlessMemberBackend:

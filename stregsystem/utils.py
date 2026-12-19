@@ -19,10 +19,10 @@ import urllib.parse
 
 from typing import TYPE_CHECKING
 
+from oauth2_provider.models import AccessToken, RefreshToken
+
 if TYPE_CHECKING:
     from stregsystem.models import Category, Member, Sale, Product
-
-from oauth2_provider.models import AccessToken, RefreshToken
 
 logger = logging.getLogger(__name__)
 

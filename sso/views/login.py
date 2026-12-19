@@ -1,19 +1,19 @@
 from datetime import timedelta
 from typing import Optional
-from urllib.parse import urlparse, parse_qs
-from oauth2_provider.models import Application
+from urllib.parse import parse_qs, urlparse
 
-from django.contrib.auth import login, authenticate
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import login, authenticate
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
-from django.conf import settings
+from oauth2_provider.models import Application
 
-from sso.auth_backends import PasswordlessMemberBackend, sso_blocker, user_sso_blocker
-from sso.models import MemberOTPRequest
+from sso.auth_backends import sso_blocker, user_sso_blocker
 from sso.mail import send_fcode_mail
+from sso.models import MemberOTPRequest
 from stregsystem.models import Member
 
 
