@@ -229,7 +229,7 @@ class ResendOTPViewTests(BaseLoginTestCase):
 
     def _resend(self, next_url="/"):
         MemberOTPRequest.objects.filter(member=self.member, is_valid=True).update(
-            created_at=timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_S)
+            created_at=timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_SEC)
         )
         return self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": "jeff", "next": next_url})
 

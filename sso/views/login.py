@@ -117,7 +117,7 @@ class CustomLoginView(View):
             existing = MemberOTPRequest.current_for(member)
             should_send = existing is None or (
                 request.POST.get("resend") == "1"
-                and existing.created_at <= timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_S)
+                and existing.created_at <= timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_SEC)
             )
             if should_send:
                 otp = _issue_otp(member)
