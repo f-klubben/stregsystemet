@@ -1,6 +1,7 @@
 import datetime
 import io
 import json
+from types import SimpleNamespace
 from typing import List, Type, Tuple
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 
@@ -18,17 +19,21 @@ from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import permission_required, login_required
+from django.contrib.auth.models import Group
 from django.core import management
 from django.core.exceptions import ValidationError
 from django.db.models import Q, Count, Sum, QuerySet
 from django.forms import modelformset_factory
-from django.http import HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
+from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django_select2 import forms as s2forms
+from oauth2_provider.models import AccessToken, RefreshToken
+from sso.auth_backends import sso_blocker
+from sso.oauth2_validators import StregsystemOAuth2Validator
 
 from stregreport.views import fjule_party
 
@@ -61,6 +66,7 @@ from stregsystem.utils import (
     parse_csv_and_create_mobile_payments,
     PaymentToolException,
     make_unprocessed_signups_query,
+    get_user_oauth_sessions,
 )
 
 from .booze import ballmer_peak
@@ -302,10 +308,26 @@ def menu_userinfo(request, room_id, member_id):
 
     last_payment = member.get_last_payment()
 
+    session_list = get_user_oauth_sessions(member.paired_user) if member.paired_user else []
+
     negative_balance = member.balance < 0
     stregforbud = member.has_stregforbud()
 
     return render(request, 'stregsystem/menu_userinfo.html', locals())
+
+
+@require_POST
+def menu_userinfo_revoke(request, room_id, member_id):
+    member = get_object_or_404(Member, pk=member_id, active=True)
+    kind, _, token_id = request.POST.get("session_id", "").partition(":")
+    token_model = {"refresh": RefreshToken, "access": AccessToken}.get(kind)
+
+    if token_model and member.paired_user and token_id.isdecimal():
+        token = token_model.objects.filter(pk=token_id, user=member.paired_user).first()
+        if token:
+            token.revoke()
+
+    return redirect("userinfo", room_id=room_id, member_id=member_id)
 
 
 def send_userdata(request, room_id, member_id):
@@ -1288,3 +1310,26 @@ def api_version(request):
             'api_version': settings.STREGSYSTEM_API_VERSION,
         }
     )
+
+
+def get_group_members(request):
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    validator = StregsystemOAuth2Validator()
+    bearer = SimpleNamespace()
+    if not validator.validate_bearer_token(token, ["group_members"], bearer):
+        status = 403 if getattr(bearer, "oauth2_error", {}).get("error") == "insufficient_scope" else 401
+        return HttpResponse(status=status)
+
+    groups = {group.name: [] for group in Group.objects.order_by("name")}
+    members = (
+        Member.objects.filter(paired_user__isnull=False, paired_user__is_active=True)
+        .select_related("paired_user")
+        .prefetch_related("paired_user__groups")
+    )
+    for member in members:
+        if sso_blocker(member):
+            continue
+        for group in member.paired_user.groups.all():
+            groups.setdefault(group.name, []).append(member.pk)
+
+    return JsonResponse(groups)

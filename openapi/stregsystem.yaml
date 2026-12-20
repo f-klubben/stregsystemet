@@ -7,7 +7,7 @@ info:
     Existing client software utilizing the API include Stregsystem-CLI (STS) and Fappen (F-Club Web App).
     
     Disclaimer - The implementation is not generated using this specification, therefore they can get out of sync if changes are made directly to the codebase without updating the OpenAPI specification file accordingly.
-  version: "1.2"
+  version: "1.3"
 externalDocs:
   description: Find out more about Stregsystemet at GitHub.
   url: https://github.com/f-klubben/stregsystemet/
@@ -28,6 +28,8 @@ tags:
       Once confirmed (or rejected/expired), the consumer is notified via a webhook callback.
   - name: Signup
     description: Related to registration of new members.
+  - name: Admin
+    description: Related to admin panel operations.
 paths:
   /api/version:
     get:
@@ -41,6 +43,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionInfo'
+  /api/admin/groups:
+    get:
+      tags: [Admin]
+      summary: Get group memberships
+      description: |-
+        Lists every member's groups, keyed by group name, for services that mirror them.
+        Members who cannot use SSO are left out, and an empty list means nobody holds the group.
+      operationId: api_group_members
+      security:
+        - oauth2: ["group_members"]
+      responses:
+        '200':
+          description: Group memberships retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberships'
+        '401': {description: Missing or expired bearer token.}
+        '403': {description: The token does not carry the groups read scope.}
   /api/member:
     get:
       tags:
@@ -252,6 +273,24 @@ paths:
         '400':
           $ref: '#/components/responses/Signup_BadResponse'
 components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://stregsystem.fklub.dk/o/authorize/
+          tokenUrl: https://stregsystem.fklub.dk/o/token/
+          refreshUrl: https://stregsystem.fklub.dk/o/token/
+          scopes:
+            openid: OpenID Connect
+            profile: Retrieve the member identity claims
+            groups: Retrieve the groups the member belongs to
+            sales: Retrieve the member's sale history
+            perform_sale: Perform sales on behalf of the member
+        clientCredentials:
+          tokenUrl: https://stregsystem.fklub.dk/o/token/
+          scopes:
+            group_members: List the group memberships of every member
   examples:
     MemberNotFoundExample:
       summary: Member does not exist
@@ -623,7 +662,16 @@ components:
           $ref: '#/components/schemas/stregsystem_version'
         api_version:
           type: string
-          example: 1.1
+          example: 1.3
+    GroupMemberships:
+      type: object
+      description: Group name to the member IDs that currently hold it.
+      additionalProperties:
+        type: array
+        items:
+          $ref: '#/components/schemas/member_id'
+      example:
+        treo: [321]
     intent_id:
       type: string
       format: uuid

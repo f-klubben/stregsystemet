@@ -35,6 +35,7 @@ urlpatterns = [
     re_path(r'^(?P<room_id>\d+)/user/(?P<member_id>\d+)/$', views.menu_userinfo, name="userinfo"),
     re_path(r'^(?P<room_id>\d+)/user/(?P<member_id>\d+)/pay$', views.menu_userpay, name="userpay"),
     re_path(r'^(?P<room_id>\d+)/user/(?P<member_id>\d+)/rank$', views.menu_userrank, name="userrank"),
+    re_path(r'^(?P<room_id>\d+)/user/(?P<member_id>\d+)/revoke$', views.menu_userinfo_revoke, name="revoke_session"),
     re_path(r'^(?P<room_id>\d+)/send_csv_mail/(?P<member_id>\d+)/$', views.send_userdata, name="send_userdata"),
     re_path(r'^api/member/payment/qr$', views.get_payment_qr, name="api_payment_qr"),
     re_path(r'^api/member/active$', views.get_member_active, name="api_member_active"),
@@ -49,6 +50,7 @@ urlpatterns = [
     re_path(r'^api/sale/intent$', views.api_sale_intent, name="api_sale_intent"),
     re_path(r'^api/sale/intent/<uuid:intent_id>$', views.api_sale_intent_detailed_status, name="api_sale_intent_detailed_status"),
     re_path(r'^api/version$', views.api_version, name="api_version"),
+    re_path(r'^api/admin/groups$', views.get_group_members, name="api_group_members"),
     re_path(r'^api/signup$', views.post_signup, name="api_signup"),
     re_path(r'^api/signup/status', views.get_signup_status, name="api_signup_status"),
 ]

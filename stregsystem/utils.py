@@ -19,6 +19,8 @@ import urllib.parse
 
 from typing import TYPE_CHECKING
 
+from oauth2_provider.models import AccessToken, RefreshToken
+
 if TYPE_CHECKING:
     from stregsystem.models import Category, Member, Sale, Product
 
@@ -300,3 +302,21 @@ def get_member_rankings(member, from_date, to_date):
             my_count,
         )
     return result
+
+
+def get_user_oauth_sessions(user):
+    tokens = RefreshToken.objects.filter(user=user, revoked__isnull=True).select_related("application", "access_token")
+    # An implicit grant issues a session without a refresh token, so it can only be revoked as an access token.
+    implicit = AccessToken.objects.filter(user=user, expires__gt=timezone.now(), refresh_token__isnull=True)
+
+    return [
+        {
+            "id": f"refresh:{token.id}",
+            "application": token.application.name if token.application else None,
+            "scope": token.access_token.scope if token.access_token else None,
+        }
+        for token in tokens
+    ] + [
+        {"id": f"access:{token.id}", "application": token.application.name, "scope": token.scope}
+        for token in implicit.select_related("application")
+    ]
