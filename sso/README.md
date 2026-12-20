@@ -22,6 +22,19 @@ Scopes limit what a client may do. They are permissions requested by the client,
 
 The identity scopes need a member, so they are only granted to the authorization-code flow; a client-credentials client cannot request them.
 
+## Admin login
+
+The admin panel has a separate password login, but they share the same session cookie, so you can only ever log into one at a time.
+
+| Configuration | `/admin/login/` | FFO login | OAuth authorize | `/admin/` after FFO session |
+|---|---|---|---|---|
+| Staff `User`, no `paired_user` | Works | Rejected: no `Member` with that username | Redirected to FFO login, which explains there is no linked stregbruger; the admin session stays logged in | — (use the password login) |
+| Member with a generated companion `User` | Unusable password | Works | Works | Redirected to the admin login; companion users are never staff |
+| Staff `User` set as a Member's `paired_user` | Works (password login) | Works and returns that staff `User` | Works | Granted: the F-code login is an admin session. Do not pair staff users to Members in the admin |
+| Member blocked by `sso_blocker` (inactive, no email, unpaid, unapproved) | Unrelated | Refused with the reason | Redirected to FFO login with the reason | No SSO session |
+
+Companion users are created with `is_staff=False` and an unusable password. The member's `paired_user` is editable under the cautionary fieldset in the Member admin.
+
 ## How to set up
 
 In production, set `ISS_ENDPOINT` in the `[oidc]` section of `local.cfg` to the public HTTPS origin, for example `https://stregsystem.fklub.dk`, it is what the ID tokens carry as `iss`;
