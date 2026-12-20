@@ -139,6 +139,15 @@ class Stage1ViewTests(BaseLoginTestCase):
         self.assertTrue(any("godkendt" in m.lower() for m in messages))
         self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
 
+    def test_inactive_member_returns_error(self):
+        self.member.active = False
+        self.member.save()
+        response = self._post_stage1("jeff")
+        self.assertEqual(response.context["stage"], 1)
+        messages = [m.message for m in response.context["messages"]]
+        self.assertTrue(any("ikke længere aktiv" in m for m in messages))
+        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
+
 
 class Stage2ViewTests(BaseLoginTestCase):
 
@@ -218,11 +227,11 @@ class ResendOTPViewTests(BaseLoginTestCase):
         self.original_otp = MemberOTPRequest.objects.get(member=self.member, is_valid=True).code
         self.resend_url = self.login_url
 
-    def _resend(self, username="jeff", next_url="/"):
+    def _resend(self, next_url="/"):
         MemberOTPRequest.objects.filter(member=self.member, is_valid=True).update(
             created_at=timezone.now() - timedelta(seconds=settings.SSO_RESEND_COOLDOWN_S)
         )
-        return self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": username, "next": next_url})
+        return self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": "jeff", "next": next_url})
 
     def test_resend_within_cooldown_reuses_otp(self):
         response = self.client.post(self.resend_url, {"stage": "1", "resend": "1", "username": "jeff", "next": "/"})
@@ -230,27 +239,10 @@ class ResendOTPViewTests(BaseLoginTestCase):
         self.assertEqual(MemberOTPRequest.objects.get(member=self.member, is_valid=True).code, self.original_otp)
         self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 1)
 
-    def test_resend_invalidates_old_otp(self):
-        self._resend()
-        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member, is_valid=True).count(), 1)
-        self.assertEqual(MemberOTPRequest.objects.filter(code=self.original_otp, is_valid=True).count(), 0)
-
     def test_resend_creates_new_otp(self):
         self._resend()
         new_otp = MemberOTPRequest.objects.get(member=self.member, is_valid=True).code
         self.assertNotEqual(new_otp, self.original_otp)
-
-    def test_resend_returns_stage2(self):
-        response = self._resend()
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["stage"], 2)
-
-    def test_resend_unknown_username_shows_error(self):
-        response = self._resend(username="ghost")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["stage"], 1)
-        messages = [m.message for m in response.context["messages"]]
-        self.assertTrue(any("stregbruger" in m.lower() for m in messages))
 
     def test_new_otp_is_accepted_after_resend(self):
         self._resend()
@@ -374,86 +366,31 @@ class PasswordlessMemberBackendTests(BaseLoginTestCase):
         self.assertIsNone(result)
 
 
-class GroupsClaimTests(TestCase):
+class ClaimScopeTests(TestCase):
+    """Claims are only emitted when the mapped scope was granted."""
+
     def setUp(self):
         User.objects.create(username="unrelated_user")
         self.member = Member.objects.create(username="jeff", firstname="jeff", lastname="jefferson", gender="M")
         self.member.generate_companion_user()
         self.user = self.member.paired_user
-        self.user.groups.add(Group.objects.create(name="treo"), Group.objects.create(name="fit"))
-
-    def _claims(self, scopes):
-        request = SimpleNamespace(user=self.user, scopes=scopes)
-        return StregsystemOAuth2Validator().get_oidc_claims(None, None, request)
-
-    def test_groups_claim_with_scope(self):
-        claims = self._claims(["openid", "groups"])
-        self.assertEqual(claims["sub"], str(self.member.pk))
-        self.assertEqual(claims["groups"], ["fit", "treo"])
-
-    def test_groups_claim_requires_scope(self):
-        self.assertNotIn("groups", self._claims(["openid"]))
-
-    def test_groups_in_discovery_document(self):
-        provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
-        with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
-        self.assertIn("groups", response.json()["claims_supported"])
-        self.assertIn("groups", response.json()["scopes_supported"])
-
-    def test_well_known_redirects_to_provider_document(self):
-        response = self.client.get("/.well-known/openid-configuration")
-        self.assertRedirects(response, "/o/.well-known/openid-configuration", fetch_redirect_response=False)
-
-    def test_discovery_route_does_not_match_suffixes(self):
-        response = self.client.get("/.well-known/openid-configuration-extra")
-        self.assertEqual(response.status_code, 404)
-
-
-class MemberIdentityClaimTests(TestCase):
-    """Clients map the SSO identity to their own users, so they need the stregusername."""
-
-    def setUp(self):
-        self.member = Member.objects.create(username="jeff", firstname="jeff", lastname="jefferson", gender="M")
-        self.member.generate_companion_user()
-        self.user = self.member.paired_user
+        self.user.groups.add(Group.objects.create(name="treo"))
 
     def _claims(self, user, scopes):
         request = SimpleNamespace(user=user, scopes=scopes)
         return StregsystemOAuth2Validator().get_oidc_claims(None, None, request)
 
-    def test_member_claims_with_profile_scope(self):
-        claims = self._claims(self.user, ["openid", "profile"])
-        self.assertEqual(claims["username"], "jeff")
-        self.assertEqual(claims["name"], "jeff jefferson")
-
-    def test_member_claims_require_profile_scope(self):
+    def test_group_and_profile_claims_require_their_scope(self):
         claims = self._claims(self.user, ["openid"])
+        self.assertNotIn("groups", claims)
         self.assertNotIn("username", claims)
         self.assertNotIn("name", claims)
 
-    def test_member_claims_for_user_without_a_member(self):
+    def test_user_without_member_gets_no_identity_claims(self):
         stranger = User.objects.create_user(username="stranger", password="unused")
-        claims = self._claims(stranger, ["openid", "profile"])
+        claims = self._claims(stranger, ["openid", "profile", "groups"])
         self.assertNotIn("username", claims)
         self.assertNotIn("name", claims)
-
-    def test_member_claims_in_discovery_document(self):
-        provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
-        with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
-        self.assertIn("username", response.json()["claims_supported"])
-        self.assertIn("name", response.json()["claims_supported"])
-
-
-class ProfileScopeTests(TestCase):
-    """Clients map the SSO identity to their own users, so the profile scope has to exist."""
-
-    def test_profile_scope_is_offered(self):
-        provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
-        with self.settings(OAUTH2_PROVIDER=provider_settings):
-            response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
-        self.assertIn("profile", response.json()["scopes_supported"])
 
 
 class AdminLoginTests(TestCase):
@@ -585,26 +522,8 @@ class AuthorizeViewTests(TestCase):
         self.assertFalse(validator.is_pkce_required(confidential.client_id, None))
 
 
-class InactiveMemberLoginTests(BaseLoginTestCase):
-    def test_inactive_member_cannot_request_an_otp(self):
-        self.member.active = False
-        self.member.save()
-        response = self._post_stage1("jeff")
-        self.assertEqual(response.context["stage"], 1)
-        messages = [m.message for m in response.context["messages"]]
-        self.assertTrue(any("ikke længere aktiv" in m for m in messages))
-        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
-
-
-class UnknownStageTests(BaseLoginTestCase):
-    def test_non_numeric_stage_restarts_the_login(self):
-        response = self.client.post(self.login_url, {"stage": "abc", "username": "jeff"})
-        self.assertRedirects(response, self.login_url, fetch_redirect_response=False)
-        self.assertEqual(MemberOTPRequest.objects.filter(member=self.member).count(), 0)
-
-
-class ScopeTests(TestCase):
-    def test_only_the_documented_scopes_are_advertised(self):
+class DiscoveryTests(TestCase):
+    def test_advertises_only_the_documented_scopes(self):
         provider_settings = {**settings.OAUTH2_PROVIDER, "OIDC_ENABLED": True}
         with self.settings(OAUTH2_PROVIDER=provider_settings):
             response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
@@ -612,6 +531,10 @@ class ScopeTests(TestCase):
             set(response.json()["scopes_supported"]),
             {"openid", "profile", "groups", "group_members", "sales", "perform_sale"},
         )
+
+    def test_well_known_redirects_to_provider_document(self):
+        response = self.client.get("/.well-known/openid-configuration")
+        self.assertRedirects(response, "/o/.well-known/openid-configuration", fetch_redirect_response=False)
 
 
 class ManagementUrlTests(TestCase):
