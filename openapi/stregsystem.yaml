@@ -28,8 +28,8 @@ tags:
       Once confirmed (or rejected/expired), the consumer is notified via a webhook callback.
   - name: Signup
     description: Related to registration of new members.
-  - name: Groups
-    description: Related to group membership across the club.
+  - name: Admin
+    description: Related to admin panel operations.
 paths:
   /api/version:
     get:
@@ -45,7 +45,7 @@ paths:
                 $ref: '#/components/schemas/VersionInfo'
   /api/admin/groups:
     get:
-      tags: [Groups]
+      tags: [Admin]
       summary: Get group memberships
       description: |-
         Lists every member's groups, keyed by group name, for services that mirror them.
