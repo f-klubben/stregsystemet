@@ -24,7 +24,8 @@ The identity scopes need a member, so they are only granted to the authorization
 
 ## How to set up
 
-In production, set `ISS_ENDPOINT` in the `[oidc]` section of `local.cfg` to the public HTTPS origin, for example `https://stregsystem.fklub.dk`, it is what the ID tokens carry as `iss`. Provide the signing key in `OIDC_RSA_PRIVATE_KEY`, or point `OIDC_RSA_PRIVATE_KEY_FILE` at a key file.
+In production, set `ISS_ENDPOINT` in the `[oidc]` section of `local.cfg` to the public HTTPS origin, for example `https://stregsystem.fklub.dk`, it is what the ID tokens carry as `iss`;
+with a signing key configured, production refuses to start without it. In debug it defaults to `http://localhost:8000`. Provide the signing key in `OIDC_RSA_PRIVATE_KEY`, or point `OIDC_RSA_PRIVATE_KEY_FILE` at a key file.
 For local development, `oidc.key` in the project root is used when neither is set. Generate it with `python manage.py generatekey`. Without a key, the project still runs, but its OpenID Connect endpoints are disabled.
 
 ### 1. Figure out grant type (authorization flow) for your need

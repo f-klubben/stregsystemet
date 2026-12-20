@@ -284,16 +284,22 @@ if OIDC_RSA_PRIVATE_KEY is None:
         with open(oidc_key_path, "r") as f:
             OIDC_RSA_PRIVATE_KEY = f.read()
     except FileNotFoundError:
-        # A missing oidc.key in the project root only disables OIDC, but an
-        # explicit path that does not exist is a deployment error.
+        # A missing oidc.key in the project root only disables OIDC
+        # but an explicit path that does not exist is a deployment error.
         if os.environ.get("OIDC_RSA_PRIVATE_KEY_FILE"):
             raise ImproperlyConfigured(f"OIDC_RSA_PRIVATE_KEY_FILE points at {oidc_key_path}, which does not exist")
 
+OIDC_ISS_ENDPOINT = cfg.get("oidc", "ISS_ENDPOINT")
+if not OIDC_ISS_ENDPOINT and OIDC_RSA_PRIVATE_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("Set [oidc] ISS_ENDPOINT to the public origin clients are configured with")
+    OIDC_ISS_ENDPOINT = "http://localhost:8000"
+
 OAUTH2_PROVIDER = {
     "OIDC_ENABLED": bool(OIDC_RSA_PRIVATE_KEY),
-    # The `iss` claim: the public origin clients are configured with. DOT derives
-    # `{host}/o` when it is empty, which no client pointing at the origin accepts.
-    "OIDC_ISS_ENDPOINT": cfg.get("oidc", "ISS_ENDPOINT"),
+    # The `iss` claim: the public origin clients are configured with.
+    # DOT derives `{host}/o` when it is empty, which no client pointing at the origin accepts.
+    "OIDC_ISS_ENDPOINT": OIDC_ISS_ENDPOINT,
     "OIDC_RSA_PRIVATE_KEY": OIDC_RSA_PRIVATE_KEY,
     "OAUTH2_VALIDATOR_CLASS": "sso.oauth2_validators.StregsystemOAuth2Validator",
     "SCOPES": {
