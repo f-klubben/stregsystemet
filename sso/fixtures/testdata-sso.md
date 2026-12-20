@@ -71,13 +71,13 @@ Revoked sessions on `menu_userinfo`: refresh 701 (`refresh:701`), access 702 (`a
 ## Commands
 
 ```sh
-curl -H "Authorization: Bearer fixture-access-groups" http://localhost:8000/api/groups
+curl -H "Authorization: Bearer fixture-access-groups" http://localhost:8000/api/admin/groups
 # {"fit": [701, 708], "treo": [701]}
 
-curl -i -H "Authorization: Bearer fixture-access-sales" http://localhost:8000/api/groups
+curl -i -H "Authorization: Bearer fixture-access-sales" http://localhost:8000/api/admin/groups
 # 403 (access token scope is perform_sale, not group_members)
 
-curl -i -H "Authorization: Bearer fixture-access-fappen" http://localhost:8000/api/groups
+curl -i -H "Authorization: Bearer fixture-access-fappen" http://localhost:8000/api/admin/groups
 # 403
 ```
 

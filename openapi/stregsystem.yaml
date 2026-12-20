@@ -43,7 +43,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VersionInfo'
-  /api/groups:
+  /api/admin/groups:
     get:
       tags: [Groups]
       summary: Get group memberships

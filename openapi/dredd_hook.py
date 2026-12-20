@@ -61,7 +61,7 @@ def _service_token(transaction, scope):
 @hooks.before_each
 def authorize_group_members(transaction):
     """The endpoint wants a service token, so send one matching the response under test."""
-    if transaction["fullPath"] != "/api/groups":
+    if transaction["fullPath"] != "/api/admin/groups":
         return
 
     expected = transaction["expected"]["statusCode"]
