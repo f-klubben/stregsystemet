@@ -1,6 +1,7 @@
 import datetime
 import io
 import json
+from types import SimpleNamespace
 from typing import List, Type, Tuple
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 
@@ -32,6 +33,7 @@ from django.views.decorators.http import require_POST
 from django_select2 import forms as s2forms
 from oauth2_provider.models import AccessToken, RefreshToken
 from sso.auth_backends import sso_blocker
+from sso.oauth2_validators import StregsystemOAuth2Validator
 
 from stregreport.views import fjule_party
 
@@ -1312,11 +1314,11 @@ def api_version(request):
 
 def get_group_members(request):
     token = request.headers.get("Authorization", "").removeprefix("Bearer ")
-    access = AccessToken.objects.filter(token=token).first()
-    if access is None or access.is_expired():
-        return HttpResponse(status=401)
-    if not access.allow_scopes(["group_members"]):
-        return HttpResponse(status=403)
+    validator = StregsystemOAuth2Validator()
+    bearer = SimpleNamespace()
+    if not validator.validate_bearer_token(token, ["group_members"], bearer):
+        status = 403 if getattr(bearer, "oauth2_error", {}).get("error") == "insufficient_scope" else 401
+        return HttpResponse(status=status)
 
     groups = {group.name: [] for group in Group.objects.order_by("name")}
     members = (
