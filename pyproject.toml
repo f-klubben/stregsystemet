@@ -10,7 +10,7 @@ readme = "README.md"
 dependencies = [
     "coverage==7.13.5",
     "debugpy==1.8.16",
-    "django==4.1.13",
+    "django==5.2.20",
     "django-debug-toolbar==4.3.0",
     "django-kiosk==0.1.0",
     "django-oauth-toolkit==2.4.0",
