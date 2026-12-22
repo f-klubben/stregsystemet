@@ -2678,8 +2678,9 @@ class ApiSaleIntentTests(TestCase):
     def setUp(self):
         self.url = reverse("api_sale_intent")
         self.room = Room.objects.create(name="Test Room")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
         self.valid_payload = {
-            "productstring": "product123",
+            "productstring": str(self.product.pk),
             "room_id": str(self.room.pk),
             "webhook_url": "",
             "max_expires_in_seconds": 300,
@@ -2743,6 +2744,78 @@ class ApiSaleIntentTests(TestCase):
         response = self._post(self.valid_payload)
         body = response.json()
         self.assertIn(body["id"], body["confirmation_url"])
+
+    def test_invalid_productstring_returns_400(self):
+        payload = {**self.valid_payload, "productstring": "!!!"}
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_max_expires_in_seconds_defaults_to_600(self):
+        payload = {key: value for key, value in self.valid_payload.items() if key != "max_expires_in_seconds"}
+        before = timezone.now()
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 201)
+        expires_at = parse_datetime(response.json()["expires_at"])
+        self.assertIsNotNone(expires_at)
+        self.assertGreaterEqual((expires_at - before).total_seconds(), 590)
+        self.assertLessEqual((expires_at - before).total_seconds(), 610)
+
+    def test_max_expires_in_seconds_out_of_range_returns_400(self):
+        for value in (29, 3601, "abc", True):
+            with self.subTest(value=value):
+                response = self._post({**self.valid_payload, "max_expires_in_seconds": value})
+                self.assertEqual(response.status_code, 400)
+
+    def test_invalid_json_returns_400(self):
+        response = self.client.post(self.url, data="not-json", content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+
+
+class ApiSaleIntentStatusTests(TestCase):
+    def setUp(self):
+        self.room = Room.objects.create(name="Test Room")
+        self.member = Member.objects.create(username="intentuser", firstname="In", lastname="Tent", email="i@x.dk")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
+        self.intent = Intent.objects.create(
+            room=self.room,
+            member=self.member,
+            product_string=str(self.product.pk),
+            expires_at=timezone.now() + datetime.timedelta(minutes=10),
+        )
+        self.url = reverse("api_sale_intent_detailed_status", args=[self.intent.id])
+
+    def test_status_endpoint_is_routable(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.INITIATED)
+
+    def test_unknown_intent_returns_404(self):
+        response = self.client.get(reverse("api_sale_intent_detailed_status", args=[uuid.uuid4()]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_cancelled_intent_returns_status(self):
+        self.intent.status = Intent.CANCELLED
+        self.intent.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.CANCELLED)
+
+    def test_finalized_intent_details_survive_product_deactivation(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.active = False
+        self.product.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"]["order"]["items"], [self.product.pk])
+
+    def test_finalized_intent_with_deleted_product_does_not_crash(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.delete()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"], {})
 
 
 class IntentLifecycleTests(TestCase):
@@ -2827,3 +2900,43 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.PENDING)
+
+    def test_accepting_intent_with_missing_product_persists_cancelled(self):
+        self.intent.product_string = "999999"
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        self.assertEqual(self.member.balance, 10000)
+
+    def test_accepting_intent_with_out_of_stock_product_persists_cancelled(self):
+        product = Product.objects.create(
+            name="Limited", price=1000, active=True, start_date=timezone.now().date(), quantity=1
+        )
+        Sale.objects.create(member=self.member, product=product, room=self.room, price=1000)
+        self.intent.product_string = str(product.pk)
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+
+    @patch("requests.post")
+    def test_cancelling_intent_with_webhook_does_not_fail_save(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.intent.product_string = "999999"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        mock_post.assert_called_once()

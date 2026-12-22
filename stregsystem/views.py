@@ -24,7 +24,7 @@ from django.core import management
 from django.core.exceptions import ValidationError
 from django.db.models import Q, Count, Sum, QuerySet
 from django.forms import modelformset_factory
-from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
+from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -578,10 +578,12 @@ def intent_accept(request, intent_id):
         status = intent.finalize_intent()
     except Product.DoesNotExist:
         intent.status = Intent.CANCELLED
+        intent.save()
         messages.error(request, "Produktet findes ikke længere.")
         return _redirect_to_intent_origin(request, intent, status="fail")
     except NoMoreInventoryError:
         intent.status = Intent.CANCELLED
+        intent.save()
         messages.error(request, "Varen er desværre udsolgt.")
         return _redirect_to_intent_origin(request, intent, status="fail")
 
@@ -1052,20 +1054,25 @@ def api_sale_intent(request):
     if request.method != "POST":
         return HttpResponseBadRequest()
 
-    data = json.loads(request.body)
+    try:
+        data = json.loads(request.body)
+    except (json.JSONDecodeError, TypeError):
+        return HttpResponseBadRequest("Invalid JSON payload.")
+    if not isinstance(data, dict):
+        return HttpResponseBadRequest("Invalid JSON payload.")
 
     # Parse productstring parameter
     product_string = str(data.get('productstring', '')).strip() or None
 
     if product_string is None:
         return HttpResponseBadRequest("Parameter missing: productstring")
-
-    _validate_buystring(product_string)
+    if not _validate_buystring(product_string):
+        return HttpResponseBadRequest("Parameter invalid: productstring")
 
     # Parse room_id parameter
     room_id = None
-    if 'room_id' in data:
-        room_id = str(data['room_id']) or None
+    if 'room_id' in data and data['room_id'] is not None:
+        room_id = str(data['room_id']).strip() or None
 
     if room_id is None:
         return HttpResponseBadRequest("Parameter missing: room_id")
@@ -1079,29 +1086,31 @@ def api_sale_intent(request):
 
     # Parse webhook_url parameter
     webhook_url = None
-    if 'webhook_url' in data:
+    if 'webhook_url' in data and data['webhook_url'] is not None:
         webhook_url = str(data['webhook_url']).strip() or None
-
-    if webhook_url == "":
-        webhook_url = None
 
     # Parse return_url parameter
     return_url = None
-    if 'return_url' in data:
+    if 'return_url' in data and data['return_url'] is not None:
         return_url = str(data['return_url']).strip() or None
 
-    if return_url == "":
-        return_url = None
-
     # Parse max_expires_in_seconds parameter
-    max_expires_in_seconds = int(data['max_expires_in_seconds']) or -1
-
-    if max_expires_in_seconds == -1:
-        intent_life_span = datetime.timedelta(seconds=600)
+    max_expires_in_seconds = data.get('max_expires_in_seconds')
+    if max_expires_in_seconds is None:
+        max_expires_in_seconds = 600
+    elif isinstance(max_expires_in_seconds, bool):
+        return HttpResponseBadRequest("Parameter invalid: max_expires_in_seconds")
     else:
-        intent_life_span = datetime.timedelta(seconds=min(max_expires_in_seconds, 600))
+        try:
+            max_expires_in_seconds = int(max_expires_in_seconds)
+        except (TypeError, ValueError):
+            return HttpResponseBadRequest("Parameter invalid: max_expires_in_seconds")
+    if not 30 <= max_expires_in_seconds <= 3600:
+        return HttpResponseBadRequest("Parameter invalid: max_expires_in_seconds")
 
-    intent = _create_intent(product_string, room, webhook_url, return_url, datetime.datetime.now() + intent_life_span)
+    intent_life_span = datetime.timedelta(seconds=max_expires_in_seconds)
+
+    intent = _create_intent(product_string, room, webhook_url, return_url, timezone.now() + intent_life_span)
     response = {
         "id": intent.id,
         "secret": intent.secret,
@@ -1136,6 +1145,21 @@ def _create_intent(product_string, room, webhook_url, return_url, expires_at):
     )
 
 
+def _intent_sale_details(intent):
+    if intent.member is None:
+        return {}
+    try:
+        _, bought_ids = parser.parse(_pre_process(intent.buy_string))
+    except parser.QuickBuyError:
+        return {}
+    products_by_id = Product.objects.in_bulk(bought_ids)
+    if len(products_by_id) != len(set(bought_ids)):
+        return {}
+    products = [products_by_id[product_id] for product_id in bought_ids]
+    order = Order.from_products(member=intent.member, products=products, room=intent.room)
+    return __sale_details_as_dict(intent.member, intent.room, products, order, order.created_on, list(bought_ids))
+
+
 def api_sale_intent_detailed_status(request, intent_id):
     intent = get_object_or_404(Intent, id=intent_id)
 
@@ -1147,12 +1171,9 @@ def api_sale_intent_detailed_status(request, intent_id):
     elif intent.status == Intent.ABORTED:
         pass
     elif intent.status == Intent.FINALIZED:
-        order = Order.from_buystring(intent.buy_string, intent.room, intent.created_at)
-        details = __sale_details_as_dict(
-            intent.member, intent.room, order.get_products(), order, order.created_on, order.get_bought_ids()
-        )
+        details = _intent_sale_details(intent)
     elif intent.status == Intent.CANCELLED:
-        raise Http404
+        pass
     elif intent.status == Intent.EXPIRED:
         pass
     else:
