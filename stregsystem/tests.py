@@ -2771,6 +2771,29 @@ class ApiSaleIntentTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+class ApiSaleIntentStatusTests(TestCase):
+    def setUp(self):
+        self.room = Room.objects.create(name="Test Room")
+        self.member = Member.objects.create(username="intentuser", firstname="In", lastname="Tent", email="i@x.dk")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
+        self.intent = Intent.objects.create(
+            room=self.room,
+            member=self.member,
+            product_string=str(self.product.pk),
+            expires_at=timezone.now() + datetime.timedelta(minutes=10),
+        )
+        self.url = reverse("api_sale_intent_detailed_status", args=[self.intent.id])
+
+    def test_status_endpoint_is_routable(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.INITIATED)
+
+    def test_unknown_intent_returns_404(self):
+        response = self.client.get(reverse("api_sale_intent_detailed_status", args=[uuid.uuid4()]))
+        self.assertEqual(response.status_code, 404)
+
+
 class IntentLifecycleTests(TestCase):
     def setUp(self):
         self.member = Member.objects.create(username="lowdough", active=True, balance=10000)
