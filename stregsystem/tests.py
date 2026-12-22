@@ -2853,3 +2853,27 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.PENDING)
+
+    def test_accepting_intent_with_missing_product_persists_cancelled(self):
+        self.intent.product_string = "999999"
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        self.assertEqual(self.member.balance, 10000)
+
+    def test_accepting_intent_with_out_of_stock_product_persists_cancelled(self):
+        product = Product.objects.create(
+            name="Limited", price=1000, active=True, start_date=timezone.now().date(), quantity=1
+        )
+        Sale.objects.create(member=self.member, product=product, room=self.room, price=1000)
+        self.intent.product_string = str(product.pk)
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)

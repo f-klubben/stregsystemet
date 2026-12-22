@@ -578,10 +578,12 @@ def intent_accept(request, intent_id):
         status = intent.finalize_intent()
     except Product.DoesNotExist:
         intent.status = Intent.CANCELLED
+        intent.save()
         messages.error(request, "Produktet findes ikke længere.")
         return _redirect_to_intent_origin(request, intent, status="fail")
     except NoMoreInventoryError:
         intent.status = Intent.CANCELLED
+        intent.save()
         messages.error(request, "Varen er desværre udsolgt.")
         return _redirect_to_intent_origin(request, intent, status="fail")
 
