@@ -48,7 +48,11 @@ def after_intent_save(sender, instance, created, **kwargs):
 
     factory = RequestFactory()
     request = factory.get('/')
-    response = api_sale_intent_detailed_status(request, intent_id=instance.id)
+    try:
+        response = api_sale_intent_detailed_status(request, intent_id=instance.id)
+    except Exception as e:
+        print("Webhook status generation failure: %s", e)
+        return
 
     # Forward the response to the webhook
     import hmac

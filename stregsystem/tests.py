@@ -2924,3 +2924,19 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.CANCELLED)
+
+    @patch("requests.post")
+    def test_cancelling_intent_with_webhook_does_not_fail_save(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.intent.product_string = "999999"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        mock_post.assert_called_once()
