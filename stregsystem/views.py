@@ -24,7 +24,7 @@ from django.core import management
 from django.core.exceptions import ValidationError
 from django.db.models import Q, Count, Sum, QuerySet
 from django.forms import modelformset_factory
-from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse, Http404
+from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -1145,6 +1145,21 @@ def _create_intent(product_string, room, webhook_url, return_url, expires_at):
     )
 
 
+def _intent_sale_details(intent):
+    if intent.member is None:
+        return {}
+    try:
+        _, bought_ids = parser.parse(_pre_process(intent.buy_string))
+    except parser.QuickBuyError:
+        return {}
+    products_by_id = Product.objects.in_bulk(bought_ids)
+    if len(products_by_id) != len(set(bought_ids)):
+        return {}
+    products = [products_by_id[product_id] for product_id in bought_ids]
+    order = Order.from_products(member=intent.member, products=products, room=intent.room)
+    return __sale_details_as_dict(intent.member, intent.room, products, order, order.created_on, list(bought_ids))
+
+
 def api_sale_intent_detailed_status(request, intent_id):
     intent = get_object_or_404(Intent, id=intent_id)
 
@@ -1156,12 +1171,9 @@ def api_sale_intent_detailed_status(request, intent_id):
     elif intent.status == Intent.ABORTED:
         pass
     elif intent.status == Intent.FINALIZED:
-        order = Order.from_buystring(intent.buy_string, intent.room, intent.created_at)
-        details = __sale_details_as_dict(
-            intent.member, intent.room, order.get_products(), order, order.created_on, order.get_bought_ids()
-        )
+        details = _intent_sale_details(intent)
     elif intent.status == Intent.CANCELLED:
-        raise Http404
+        pass
     elif intent.status == Intent.EXPIRED:
         pass
     else:

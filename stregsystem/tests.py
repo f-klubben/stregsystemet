@@ -2793,6 +2793,30 @@ class ApiSaleIntentStatusTests(TestCase):
         response = self.client.get(reverse("api_sale_intent_detailed_status", args=[uuid.uuid4()]))
         self.assertEqual(response.status_code, 404)
 
+    def test_cancelled_intent_returns_status(self):
+        self.intent.status = Intent.CANCELLED
+        self.intent.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.CANCELLED)
+
+    def test_finalized_intent_details_survive_product_deactivation(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.active = False
+        self.product.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"]["order"]["items"], [self.product.pk])
+
+    def test_finalized_intent_with_deleted_product_does_not_crash(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.delete()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"], {})
+
 
 class IntentLifecycleTests(TestCase):
     def setUp(self):
