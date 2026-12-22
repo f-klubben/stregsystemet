@@ -727,9 +727,9 @@ components:
           type: integer
           description: |-
             How many seconds the intent at most can be valid at before the intent
-            automatically transitions to `expired`. Defaults to 300 (5 minutes)
+            automatically transitions to `expired`. Defaults to 600 (10 minutes)
             if omitted.
-          default: 300
+          default: 600
           minimum: 30
           maximum: 3600
           example: 300

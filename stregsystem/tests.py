@@ -2678,8 +2678,9 @@ class ApiSaleIntentTests(TestCase):
     def setUp(self):
         self.url = reverse("api_sale_intent")
         self.room = Room.objects.create(name="Test Room")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
         self.valid_payload = {
-            "productstring": "product123",
+            "productstring": str(self.product.pk),
             "room_id": str(self.room.pk),
             "webhook_url": "",
             "max_expires_in_seconds": 300,
@@ -2743,6 +2744,31 @@ class ApiSaleIntentTests(TestCase):
         response = self._post(self.valid_payload)
         body = response.json()
         self.assertIn(body["id"], body["confirmation_url"])
+
+    def test_invalid_productstring_returns_400(self):
+        payload = {**self.valid_payload, "productstring": "!!!"}
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_max_expires_in_seconds_defaults_to_600(self):
+        payload = {key: value for key, value in self.valid_payload.items() if key != "max_expires_in_seconds"}
+        before = timezone.now()
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 201)
+        expires_at = parse_datetime(response.json()["expires_at"])
+        self.assertIsNotNone(expires_at)
+        self.assertGreaterEqual((expires_at - before).total_seconds(), 590)
+        self.assertLessEqual((expires_at - before).total_seconds(), 610)
+
+    def test_max_expires_in_seconds_out_of_range_returns_400(self):
+        for value in (29, 3601, "abc", True):
+            with self.subTest(value=value):
+                response = self._post({**self.valid_payload, "max_expires_in_seconds": value})
+                self.assertEqual(response.status_code, 400)
+
+    def test_invalid_json_returns_400(self):
+        response = self.client.post(self.url, data="not-json", content_type="application/json")
+        self.assertEqual(response.status_code, 400)
 
 
 class IntentLifecycleTests(TestCase):
