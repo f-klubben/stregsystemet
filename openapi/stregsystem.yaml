@@ -692,6 +692,10 @@ components:
           example: "12345"
         created_at:
           $ref: '#/components/schemas/timestamp'
+        expires_at:
+          allOf:
+            - $ref: '#/components/schemas/timestamp'
+          description: When the OTP stops being valid.
     GroupMemberships:
       type: object
       description: Group name to the member IDs that currently hold it.

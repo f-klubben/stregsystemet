@@ -1351,4 +1351,10 @@ def get_member_otp(request):
     ):
         return HttpResponse(status=404)
 
-    return JsonResponse({'otp': otp_request.code, 'created_at': otp_request.created_at})
+    return JsonResponse(
+        {
+            'otp': otp_request.code,
+            'created_at': otp_request.created_at,
+            'expires_at': otp_request.created_at + datetime.timedelta(minutes=settings.SSO_CODE_DURATION_MIN),
+        }
+    )

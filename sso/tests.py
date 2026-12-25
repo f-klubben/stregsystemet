@@ -1,7 +1,7 @@
 import base64
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlparse
@@ -830,6 +830,9 @@ class MemberOtpEndpointTests(ProviderFlowTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["otp"], "12345")
         self.assertIn("created_at", response.json())
+        created_at = datetime.fromisoformat(response.json()["created_at"])
+        expires_at = datetime.fromisoformat(response.json()["expires_at"])
+        self.assertEqual(expires_at - created_at, timedelta(minutes=settings.SSO_CODE_DURATION_MIN))
 
     def test_expired_otp_is_not_returned(self):
         token = self._token()
