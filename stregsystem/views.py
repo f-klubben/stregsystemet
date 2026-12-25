@@ -33,6 +33,7 @@ from django.views.decorators.http import require_POST
 from django_select2 import forms as s2forms
 from oauth2_provider.models import AccessToken, RefreshToken
 from sso.auth_backends import sso_blocker
+from sso.models import MemberOTPRequest
 from sso.oauth2_validators import StregsystemOAuth2Validator
 
 from stregreport.views import fjule_party
@@ -1333,3 +1334,27 @@ def get_group_members(request):
             groups.setdefault(group.name, []).append(member.pk)
 
     return JsonResponse(groups)
+
+
+def get_member_otp(request):
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    validator = StregsystemOAuth2Validator()
+    bearer = SimpleNamespace()
+    if not validator.validate_bearer_token(token, ["otp"], bearer):
+        status = 403 if getattr(bearer, "oauth2_error", {}).get("error") == "insufficient_scope" else 401
+        return HttpResponse(status=status)
+
+    member = Member.from_user(bearer.user)
+    otp_request = MemberOTPRequest.current_for(member) if member is not None else None
+    if otp_request is None or otp_request.created_at < timezone.now() - datetime.timedelta(
+        minutes=settings.SSO_CODE_DURATION_MIN
+    ):
+        return HttpResponse(status=404)
+
+    return JsonResponse(
+        {
+            'otp': otp_request.code,
+            'created_at': otp_request.created_at,
+            'expires_at': otp_request.created_at + datetime.timedelta(minutes=settings.SSO_CODE_DURATION_MIN),
+        }
+    )

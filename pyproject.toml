@@ -43,7 +43,7 @@ sso = "0001_initial"
 ]
 
 [tool.stregsystemet]
-api-version = "1.3"
+api-version = "1.4"
 
 [tool.setuptools.packages.find]
 include = [
