@@ -310,6 +310,7 @@ OAUTH2_PROVIDER = {
         "group_members": "List the group memberships of every member",
         "sales": "Retrieve the member's sale history",
         "perform_sale": "Perform sales on behalf of the member",
+        "otp": "Retrieve the member's current OTP code",
     },
 }
 
