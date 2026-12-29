@@ -1,7 +1,7 @@
 import base64
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlparse
@@ -529,7 +529,7 @@ class DiscoveryTests(TestCase):
             response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertEqual(
             set(response.json()["scopes_supported"]),
-            {"openid", "profile", "groups", "group_members", "sales", "perform_sale"},
+            {"openid", "profile", "groups", "group_members", "sales", "perform_sale", "otp"},
         )
 
     def test_well_known_redirects_to_provider_document(self):
@@ -591,7 +591,7 @@ class ClientCredentialsScopeTests(OIDCEnabledTestCase):
         )
 
     def test_identity_scopes_are_rejected(self):
-        for scope in ("openid", "profile", "groups", "openid profile groups"):
+        for scope in ("openid", "profile", "groups", "otp", "openid profile groups"):
             response = self._token(scope)
             self.assertEqual(response.status_code, 400, scope)
             self.assertEqual(response.json()["error"], "invalid_scope", scope)
@@ -814,3 +814,41 @@ class TokenEligibilityTests(ProviderFlowTestCase):
         self._deactivate_user()
         validator = StregsystemOAuth2Validator()
         self.assertFalse(validator.validate_bearer_token(access_token, ["perform_sale"], SimpleNamespace()))
+
+
+class MemberOtpEndpointTests(ProviderFlowTestCase):
+    def _token(self, scope="openid otp"):
+        return self._mint(scope)["access_token"]
+
+    def _get(self, token):
+        return self.client.get(reverse("api_member_otp"), HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_returns_the_current_otp(self):
+        token = self._token()
+        MemberOTPRequest.objects.create(member=self.member, code="12345")
+        response = self._get(token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["otp"], "12345")
+        self.assertIn("created_at", response.json())
+        created_at = datetime.fromisoformat(response.json()["created_at"])
+        expires_at = datetime.fromisoformat(response.json()["expires_at"])
+        self.assertEqual(expires_at - created_at, timedelta(minutes=settings.SSO_CODE_DURATION_MIN))
+
+    def test_expired_otp_is_not_returned(self):
+        token = self._token()
+        otp = MemberOTPRequest.objects.create(member=self.member, code="12345")
+        MemberOTPRequest.objects.filter(pk=otp.pk).update(
+            created_at=timezone.now() - timedelta(minutes=settings.SSO_CODE_DURATION_MIN)
+        )
+        self.assertEqual(self._get(token).status_code, 404)
+
+    def test_no_current_otp_returns_not_found(self):
+        self.assertEqual(self._get(self._token()).status_code, 404)
+
+    def test_requires_a_token(self):
+        self.assertEqual(self.client.get(reverse("api_member_otp")).status_code, 401)
+
+    def test_requires_the_scope(self):
+        token = self._token("openid profile groups")
+        MemberOTPRequest.objects.create(member=self.member, code="12345")
+        self.assertEqual(self._get(token).status_code, 403)

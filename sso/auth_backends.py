@@ -1,11 +1,9 @@
 import hmac
-from datetime import timedelta
 from typing import Optional
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.utils import timezone
 
 from sso.models import MemberOTPRequest
 from stregsystem.models import Member
@@ -38,7 +36,7 @@ class PasswordlessMemberBackend:
                 return None
 
             # Too old request
-            if otp_request.created_at < timezone.now() - timedelta(minutes=settings.SSO_CODE_DURATION_MIN):
+            if not otp_request.is_unexpired():
                 otp_request.is_valid = False
                 otp_request.save()
                 return None

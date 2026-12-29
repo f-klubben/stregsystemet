@@ -19,6 +19,7 @@ Scopes limit what a client may do. They are permissions requested by the client,
 - `group_members`: Lists every member's group memberships. Only a client-credentials client can hold it.
 - `sales`: Access to the member's sale history.
 - `perform_sale`: Perform sales on behalf of the member.
+- `otp`: Retrieve the member's current OTP code.
 
 The identity scopes need a member, so they are only granted to the authorization-code flow; a client-credentials client cannot request them.
 

@@ -13,7 +13,7 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     }
 
     # These describe a member, so they only make sense for a client acting as one.
-    IDENTITY_SCOPES = frozenset({"openid", "profile", "groups"})
+    IDENTITY_SCOPES = frozenset({"openid", "profile", "groups", "otp"})
 
     # These describe the whole club, so they only make sense for a service.
     SERVICE_SCOPES = frozenset({"group_members"})

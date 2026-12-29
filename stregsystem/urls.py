@@ -41,6 +41,7 @@ urlpatterns = [
     re_path(r'^api/member/active$', views.get_member_active, name="api_member_active"),
     re_path(r'^api/member/sales$', views.get_member_sales, name="api_member_sales"),
     re_path(r'^api/member/get_id$', views.get_member_id, name="api_member_id"),
+    re_path(r'^api/member/otp$', views.get_member_otp, name="api_member_otp"),
     re_path(r'^api/member/balance$', views.get_member_balance, name="api_member_balance"),
     re_path(r'^api/member$', views.get_member_info, name="api_member_info"),
     re_path(r'^api/products/named_products$', views.get_named_products, name="api_named_products"),

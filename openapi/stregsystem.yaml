@@ -7,7 +7,7 @@ info:
     Existing client software utilizing the API include Stregsystem-CLI (STS) and Fappen (F-Club Web App).
     
     Disclaimer - The implementation is not generated using this specification, therefore they can get out of sync if changes are made directly to the codebase without updating the OpenAPI specification file accordingly.
-  version: "1.3"
+  version: "1.4"
 externalDocs:
   description: Find out more about Stregsystemet at GitHub.
   url: https://github.com/f-klubben/stregsystemet/
@@ -118,6 +118,25 @@ paths:
           $ref: '#/components/responses/MemberFound_Sales'
         '400':
           $ref: '#/components/responses/MemberIdParameter_BadResponse'
+  /api/member/otp:
+    get:
+      tags:
+        - Member
+      summary: Get member OTP
+      description: Returns the signed-in member's current, unexpired OTP code (F-code) without the F- prefix.
+      operationId: api_member_otp
+      security:
+        - oauth2: ["otp"]
+      responses:
+        '200':
+          description: Current OTP retrieved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberOTP'
+        '401': {description: Missing or expired bearer token.}
+        '403': {description: The token does not carry the OTP scope.}
+        '404': {description: The member has no current, unexpired OTP.}
   /api/member/get_id:
     get:
       tags:
@@ -287,6 +306,7 @@ components:
             groups: Retrieve the groups the member belongs to
             sales: Retrieve the member's sale history
             perform_sale: Perform sales on behalf of the member
+            otp: Retrieve the member's current OTP code
         clientCredentials:
           tokenUrl: https://stregsystem.fklub.dk/o/token/
           scopes:
@@ -662,7 +682,20 @@ components:
           $ref: '#/components/schemas/stregsystem_version'
         api_version:
           type: string
-          example: 1.3
+          example: 1.4
+    MemberOTP:
+      type: object
+      properties:
+        otp:
+          type: string
+          description: Five-digit code without the F- prefix.
+          example: "12345"
+        created_at:
+          $ref: '#/components/schemas/timestamp'
+        expires_at:
+          allOf:
+            - $ref: '#/components/schemas/timestamp'
+          description: When the OTP stops being valid.
     GroupMemberships:
       type: object
       description: Group name to the member IDs that currently hold it.
