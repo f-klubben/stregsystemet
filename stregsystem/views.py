@@ -1337,14 +1337,7 @@ def get_group_members(request):
 
 
 def get_member_otp(request):
-    token = request.headers.get("Authorization", "").removeprefix("Bearer ")
-    validator = StregsystemOAuth2Validator()
-    bearer = SimpleNamespace()
-    if not validator.validate_bearer_token(token, ["otp"], bearer):
-        status = 403 if getattr(bearer, "oauth2_error", {}).get("error") == "insufficient_scope" else 401
-        return HttpResponse(status=status)
-
-    member = Member.from_user(bearer.user)
+    member = Member.from_user(request.user)
     otp_request = MemberOTPRequest.current_for(member) if member is not None else None
     if otp_request is None or not otp_request.is_unexpired():
         return HttpResponse(status=404)
