@@ -1346,9 +1346,7 @@ def get_member_otp(request):
 
     member = Member.from_user(bearer.user)
     otp_request = MemberOTPRequest.current_for(member) if member is not None else None
-    if otp_request is None or otp_request.created_at < timezone.now() - datetime.timedelta(
-        minutes=settings.SSO_CODE_DURATION_MIN
-    ):
+    if otp_request is None or not otp_request.is_unexpired():
         return HttpResponse(status=404)
 
     return JsonResponse(
