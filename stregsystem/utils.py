@@ -14,12 +14,6 @@ from django.test.runner import DiscoverRunner
 from django.db.models import Count, F, Q, QuerySet
 from django.utils import timezone
 
-try:
-    from oauth2_provider.decorators import protected_resource
-except ImportError:
-    # Ships with the OIDC provider; without it, token-protected endpoints are refused.
-    protected_resource = None
-
 import qrcode
 import qrcode.image.svg
 
@@ -39,8 +33,8 @@ def _forbidden(request, *args, **kwargs):
 
 def client_ip(request):
     """
-    The client IP as the nearest proxy saw it. Proxies append to X-Forwarded-For, so the last
-    entry is the peer address; anything before it is client supplied.
+    The client IP as the nearest proxy saw it. Proxies append to X-Forwarded-For,
+    so the last entry is the peer address; anything before it is client supplied.
     """
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[-1].strip()
     return forwarded or request.META.get('REMOTE_ADDR', '')
