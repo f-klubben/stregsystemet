@@ -10,6 +10,7 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     oidc_claim_scope = OAuth2Validator.oidc_claim_scope | {
         "groups": "groups",
         "username": "profile",
+        "email": "email",
     }
 
     # These describe a member, so they only make sense for a client acting as one.
@@ -50,6 +51,7 @@ class StregsystemOAuth2Validator(OAuth2Validator):
             "groups": lambda request: list(request.user.groups.order_by("name").values_list("name", flat=True)),
             "username": lambda request: self._member_username(request.user),
             "name": lambda request: self._member_name(request.user),
+            "email": lambda request: self._member_email(request.user),
         }
 
     def get_oidc_claims(self, token, token_handler, request):
@@ -64,6 +66,11 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     def _member_username(cls, user):
         member = Member.from_user(user)
         return member.username if member is not None else None
+
+    @classmethod
+    def _member_email(cls, user):
+        member = Member.from_user(user)
+        return member.email if member is not None else None
 
     @classmethod
     def _member_name(cls, user):
