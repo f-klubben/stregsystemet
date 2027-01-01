@@ -588,11 +588,11 @@ def intent_accept(request, intent_id):
         return _redirect_to_intent_origin(request, intent, status="fail")
 
     # The only two states which should give a success
-    if not status in [Intent.FINALIZED, Intent.PENDING]:
+    if status == Intent.PENDING:
+        intent.save()
+    elif status != Intent.FINALIZED:
         return _redirect_to_intent_origin(request, intent, status="fail")
 
-    # webhook call is triggered on save
-    intent.save()
     return _redirect_to_intent_origin(request, intent, status="success")
 
 

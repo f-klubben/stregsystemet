@@ -2857,6 +2857,20 @@ class IntentLifecycleTests(TestCase):
         self.assertEqual(self.intent.status, Intent.FINALIZED)
         self.assertEqual(self.member.balance, 9000)
 
+    @patch("requests.post")
+    def test_successful_accept_sends_one_webhook(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.FINALIZED)
+        self.assertEqual(mock_post.call_count, 1)
+        body = json.loads(mock_post.call_args.kwargs["data"])
+        self.assertEqual(body["status"], Intent.FINALIZED)
+
     def test_accepting_expired_intent_does_not_deduct_balance(self):
         self.intent.expires_at = timezone.now() - datetime.timedelta(hours=1)
         self.intent.save()
@@ -2876,6 +2890,20 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.PENDING)
+
+    @patch("requests.post")
+    def test_pending_accept_saves_and_sends_one_webhook(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.member.balance = 0
+        self.member.save()
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.PENDING)
+        self.assertEqual(mock_post.call_count, 1)
 
     def test_topping_up_finalizes_pending_intent(self):
         # Get the member into a pending state first
