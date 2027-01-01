@@ -1105,8 +1105,7 @@ def api_sale_intent(request):
             max_expires_in_seconds = int(max_expires_in_seconds)
         except (TypeError, ValueError):
             return HttpResponseBadRequest("Parameter invalid: max_expires_in_seconds")
-    if not 30 <= max_expires_in_seconds <= 3600:
-        return HttpResponseBadRequest("Parameter invalid: max_expires_in_seconds")
+    max_expires_in_seconds = min(3600, max(30, max_expires_in_seconds))
 
     intent_life_span = datetime.timedelta(seconds=max_expires_in_seconds)
 

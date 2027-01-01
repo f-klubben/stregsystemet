@@ -2760,11 +2760,22 @@ class ApiSaleIntentTests(TestCase):
         self.assertGreaterEqual((expires_at - before).total_seconds(), 590)
         self.assertLessEqual((expires_at - before).total_seconds(), 610)
 
-    def test_max_expires_in_seconds_out_of_range_returns_400(self):
-        for value in (29, 3601, "abc", True):
+    def test_max_expires_in_seconds_invalid_returns_400(self):
+        for value in ("abc", True):
             with self.subTest(value=value):
                 response = self._post({**self.valid_payload, "max_expires_in_seconds": value})
                 self.assertEqual(response.status_code, 400)
+
+    def test_max_expires_in_seconds_is_clamped(self):
+        for requested, expected in ((0, 30), (-5, 30), (29, 30), (30, 30), (601, 601), (3600, 3600), (3601, 3600)):
+            with self.subTest(requested=requested):
+                response = self._post({**self.valid_payload, "max_expires_in_seconds": requested})
+                self.assertEqual(response.status_code, 201)
+                expires_at = parse_datetime(response.json()["expires_at"])
+                self.assertIsNotNone(expires_at)
+                delta = (expires_at - timezone.now()).total_seconds()
+                self.assertGreaterEqual(delta, expected - 5)
+                self.assertLessEqual(delta, expected + 5)
 
     def test_invalid_json_returns_400(self):
         response = self.client.post(self.url, data="not-json", content_type="application/json")
