@@ -1,6 +1,6 @@
 [project]
 name = "stregsystemet"
-version = "2.7.1"
+version = "26.1"
 description = "The Stregsystem is used at F-Klubben to pay for goods bought at Strandvejen and for signup to various events held by F-klubben."
 authors = [
     { name = "FIT" },
@@ -12,8 +12,11 @@ dependencies = [
     "debugpy==1.8.16",
     "django==4.1.13",
     "django-debug-toolbar==4.3.0",
+    "django-kiosk==0.1.0",
+    "django-oauth-toolkit==2.4.0",
     "django-select2==8.2.3",
     "freezegun==1.5.1",
+    "jwcrypto==1.6.0",
     "pillow>=12.2.0",
     "pytz==2026.1",
     "qrcode==8.2",
@@ -27,22 +30,26 @@ file = "LICENSE"
 kiosk = "0011_rename_uploaded_date_kioskitem_created_at"
 razzia = "0003_razzia_created_at_razzia_updated_at"
 stregreport = "0009_rename_razziaentry_razziaentryold"
-stregsystem = "0025_member_paired_user"
+stregsystem = "0027_alter_member_paired_user"
 sessions = "0001_initial"
 contenttypes = "0002_remove_content_type_name"
 auth = "0012_alter_user_first_name_max_length"
 admin = "0003_logentry_add_action_flag_choices"
 sso = "0001_initial"
 
+[tool.migratefixture.dependencies]
+"achievements/fixtures/testdata-base.json" = [
+    "stregsystem/fixtures/testdata.json",
+]
+
 [tool.stregsystemet]
-api-version = "1.2"
+api-version = "1.3"
 
 [tool.setuptools.packages.find]
 include = [
     "stregsystem",
     "treo",
     "media",
-    "kiosk",
     "razzia",
     "openapi",
     "stregreport",

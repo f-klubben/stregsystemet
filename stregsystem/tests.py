@@ -7,13 +7,16 @@ from collections import Counter
 from copy import deepcopy
 from unittest import mock
 from unittest.mock import patch, MagicMock
+from urllib.parse import parse_qs, quote, urlparse
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse
 
 import pytz
+from oauth2_provider.models import AccessToken, Application, RefreshToken
 from django.utils.dateparse import parse_datetime
 import stregsystem.parser as parser
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
@@ -24,6 +27,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
+from jwcrypto import jwk
 from stregreport import views
 from stregsystem import admin
 from stregsystem import views as stregsystem_views
@@ -275,10 +279,9 @@ class SaleViewTests(TestCase):
 
     def test_quicksale_has_status_line(self):
         response = self.client.post(reverse('quickbuy', args=(1,)), {"quickbuy": "jokke 1"})
-
         self.assertContains(
             response,
-            "<b><span class=\"username\">jokke</span> har lige købt 1 Limfjordsporter for tilsammen " "9.00 kr.</b>",
+            "<b><span class=\"username\">jokke</span> har lige købt 1 Limfjordsporter for tilsammen " "9.00 𝓕$.\n</b>",
             html=True,
         )
 
@@ -494,6 +497,105 @@ class UserInfoViewTests(TestCase):
         )
 
         self.assertEqual(response.context["last_payment"], self.payments[-1])
+
+    def test_revoke_implicit_session(self):
+        self.jokke.generate_companion_user()
+        application = Application.objects.create(
+            name="Implicit app",
+            client_type=Application.CLIENT_PUBLIC,
+            authorization_grant_type=Application.GRANT_IMPLICIT,
+        )
+        access_token = AccessToken.objects.create(
+            user=self.jokke.paired_user,
+            application=application,
+            token="implicit-token",
+            scope="openid profile",
+            expires=timezone.now() + datetime.timedelta(hours=1),
+        )
+
+        userinfo_url = reverse("userinfo", args=(self.room.id, self.jokke.id))
+        page = self.client.get(userinfo_url)
+        self.assertContains(page, "Implicit app")
+        self.assertContains(page, f'name="session_id" value="access:{access_token.id}"')
+
+        response = self.client.post(
+            reverse("revoke_session", args=(self.room.id, self.jokke.id)),
+            {"session_id": f"access:{access_token.id}"},
+        )
+
+        self.assertRedirects(response, userinfo_url, fetch_redirect_response=False)
+        self.assertFalse(AccessToken.objects.filter(pk=access_token.pk).exists())
+
+    def test_revoke_a_session_minted_by_the_provider(self):
+        self.jokke.email = "jokke@example.com"
+        self.jokke.save()
+        self.jokke.generate_companion_user()
+        key = jwk.JWK.generate(kty="RSA", size=2048)
+        provider_settings = {
+            **settings.OAUTH2_PROVIDER,
+            "OIDC_ENABLED": True,
+            "OIDC_RSA_PRIVATE_KEY": key.export_to_pem(private_key=True, password=None).decode(),
+            "ALWAYS_RELOAD_OAUTHLIB_CORE": True,
+        }
+
+        with self.settings(OAUTH2_PROVIDER=provider_settings):
+            application = Application.objects.create(
+                name="Fappen",
+                client_type=Application.CLIENT_CONFIDENTIAL,
+                authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+                redirect_uris="http://localhost/cb",
+                client_secret="secret",
+                algorithm=Application.RS256_ALGORITHM,
+            )
+            scope = "openid profile groups"
+            self.client.force_login(self.jokke.paired_user)
+            authorize_url = (
+                f"{reverse('authorize')}?client_id={application.client_id}"
+                f"&response_type=code&scope={quote(scope)}&redirect_uri=http://localhost/cb&state=abc"
+            )
+            self.assertEqual(self.client.get(authorize_url).status_code, 200)
+            granted = self.client.post(
+                authorize_url,
+                {
+                    "client_id": application.client_id,
+                    "redirect_uri": "http://localhost/cb",
+                    "response_type": "code",
+                    "state": "abc",
+                    "scope": scope,
+                    "allow": "Authorize",
+                },
+            )
+            code = parse_qs(urlparse(granted["Location"]).query)["code"][0]
+            token_response = self.client.post(
+                reverse("oauth2_provider:token"),
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": "http://localhost/cb",
+                    "client_id": application.client_id,
+                    "client_secret": "secret",
+                },
+            )
+            self.assertEqual(token_response.status_code, 200, token_response.content)
+            access_token = AccessToken.objects.get(token=token_response.json()["access_token"])
+            refresh_token = RefreshToken.objects.get(access_token=access_token)
+
+        userinfo_url = reverse("userinfo", args=(self.room.id, self.jokke.id))
+        page = self.client.get(userinfo_url)
+        self.assertContains(page, "Fappen")
+        self.assertContains(page, scope)
+        self.assertContains(page, f'name="session_id" value="refresh:{refresh_token.id}"')
+
+        response = self.client.post(
+            reverse("revoke_session", args=(self.room.id, self.jokke.id)),
+            {"session_id": f"refresh:{refresh_token.id}"},
+        )
+
+        self.assertRedirects(response, userinfo_url, fetch_redirect_response=False)
+        refresh_token.refresh_from_db()
+        self.assertIsNotNone(refresh_token.revoked)
+        self.assertFalse(AccessToken.objects.filter(pk=access_token.pk).exists())
+        self.assertNotContains(self.client.get(userinfo_url), "Fappen")
 
     # @INCOMPLETE: Strictly speaking there are two more variables here. Are
     # they actually necessary, since we don't allow people to go negative
@@ -1920,6 +2022,27 @@ class AutoPaymentTests(TestCase):
 
         mock_mail_method.assert_called_once()
 
+    @mock.patch('stregsystem.mail.send_template_mail')
+    def test_autopayment_mail_is_not_shame_when_comment_matches_username(self, mock_mail_method: MagicMock):
+        from stregsystem.management.commands.autopayment import Command
+
+        member = Member.objects.create(
+            username='tester', firstname='Test', lastname='Testsen', email='tables@nsa.gov', want_spam=True
+        )
+        MobilePayment.objects.create(
+            amount=5000,
+            comment='tester',
+            timestamp=timezone.now(),
+            transaction_id='156E027485173230',
+            member=member,
+        )
+
+        with mock.patch('stregsystem.mail.send_template_mail') as mock_mail_method:
+            Command().handle()
+
+        mock_mail_method.assert_called_once()
+        self.assertEqual(mock_mail_method.call_args.args[1], 'deposit_automatic.html')
+
 
 class CaffeineCalculatorTest(TestCase):
     def test_default_caffeine_is_zero(self):
@@ -2376,6 +2499,17 @@ class MailTests(TestCase):
         signup_request.approve()
         mock_mail_method.assert_called_once()
 
+    def test_payment_mail_is_shame_when_comment_is_not_username(self):
+        from stregsystem.mail import send_payment_mail
+
+        member = Member.objects.create(username='tester', email='tables@nsa.gov', want_spam=True)
+
+        with mock.patch('stregsystem.mail.send_template_mail') as mock_mail_method:
+            send_payment_mail(member, 5000, 'not-the-username')
+
+        mock_mail_method.assert_called_once()
+        self.assertEqual(mock_mail_method.call_args.args[1], 'deposit_manual.html')
+
 
 class DateAttributeTestCase(TestCase):
     def test_created_at_field(self):
@@ -2579,8 +2713,9 @@ class ApiSaleIntentTests(TestCase):
     def setUp(self):
         self.url = reverse("api_sale_intent")
         self.room = Room.objects.create(name="Test Room")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
         self.valid_payload = {
-            "productstring": "product123",
+            "productstring": str(self.product.pk),
             "room_id": str(self.room.pk),
             "webhook_url": "",
             "max_expires_in_seconds": 300,
@@ -2645,6 +2780,89 @@ class ApiSaleIntentTests(TestCase):
         body = response.json()
         self.assertIn(body["id"], body["confirmation_url"])
 
+    def test_invalid_productstring_returns_400(self):
+        payload = {**self.valid_payload, "productstring": "!!!"}
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_max_expires_in_seconds_defaults_to_600(self):
+        payload = {key: value for key, value in self.valid_payload.items() if key != "max_expires_in_seconds"}
+        before = timezone.now()
+        response = self._post(payload)
+        self.assertEqual(response.status_code, 201)
+        expires_at = parse_datetime(response.json()["expires_at"])
+        self.assertIsNotNone(expires_at)
+        self.assertGreaterEqual((expires_at - before).total_seconds(), 590)
+        self.assertLessEqual((expires_at - before).total_seconds(), 610)
+
+    def test_max_expires_in_seconds_invalid_returns_400(self):
+        for value in ("abc", True):
+            with self.subTest(value=value):
+                response = self._post({**self.valid_payload, "max_expires_in_seconds": value})
+                self.assertEqual(response.status_code, 400)
+
+    def test_max_expires_in_seconds_is_clamped(self):
+        for requested, expected in ((0, 30), (-5, 30), (29, 30), (30, 30), (601, 601), (3600, 3600), (3601, 3600)):
+            with self.subTest(requested=requested):
+                response = self._post({**self.valid_payload, "max_expires_in_seconds": requested})
+                self.assertEqual(response.status_code, 201)
+                expires_at = parse_datetime(response.json()["expires_at"])
+                self.assertIsNotNone(expires_at)
+                delta = (expires_at - timezone.now()).total_seconds()
+                self.assertGreaterEqual(delta, expected - 5)
+                self.assertLessEqual(delta, expected + 5)
+
+    def test_invalid_json_returns_400(self):
+        response = self.client.post(self.url, data="not-json", content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+
+
+class ApiSaleIntentStatusTests(TestCase):
+    def setUp(self):
+        self.room = Room.objects.create(name="Test Room")
+        self.member = Member.objects.create(username="intentuser", firstname="In", lastname="Tent", email="i@x.dk")
+        self.product = Product.objects.create(name="Beer", price=500, active=True)
+        self.intent = Intent.objects.create(
+            room=self.room,
+            member=self.member,
+            product_string=str(self.product.pk),
+            expires_at=timezone.now() + datetime.timedelta(minutes=10),
+        )
+        self.url = reverse("api_sale_intent_detailed_status", args=[self.intent.id])
+
+    def test_status_endpoint_is_routable(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.INITIATED)
+
+    def test_unknown_intent_returns_404(self):
+        response = self.client.get(reverse("api_sale_intent_detailed_status", args=[uuid.uuid4()]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_cancelled_intent_returns_status(self):
+        self.intent.status = Intent.CANCELLED
+        self.intent.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], Intent.CANCELLED)
+
+    def test_finalized_intent_details_survive_product_deactivation(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.active = False
+        self.product.save()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"]["order"]["items"], [self.product.pk])
+
+    def test_finalized_intent_with_deleted_product_does_not_crash(self):
+        self.intent.status = Intent.FINALIZED
+        self.intent.save()
+        self.product.delete()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["details"], {})
+
 
 class IntentLifecycleTests(TestCase):
     def setUp(self):
@@ -2674,6 +2892,20 @@ class IntentLifecycleTests(TestCase):
         self.assertEqual(self.intent.status, Intent.FINALIZED)
         self.assertEqual(self.member.balance, 9000)
 
+    @patch("requests.post")
+    def test_successful_accept_sends_one_webhook(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.FINALIZED)
+        self.assertEqual(mock_post.call_count, 1)
+        body = json.loads(mock_post.call_args.kwargs["data"])
+        self.assertEqual(body["status"], Intent.FINALIZED)
+
     def test_accepting_expired_intent_does_not_deduct_balance(self):
         self.intent.expires_at = timezone.now() - datetime.timedelta(hours=1)
         self.intent.save()
@@ -2693,6 +2925,20 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.PENDING)
+
+    @patch("requests.post")
+    def test_pending_accept_saves_and_sends_one_webhook(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.member.balance = 0
+        self.member.save()
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.PENDING)
+        self.assertEqual(mock_post.call_count, 1)
 
     def test_topping_up_finalizes_pending_intent(self):
         # Get the member into a pending state first
@@ -2728,3 +2974,43 @@ class IntentLifecycleTests(TestCase):
 
         self.intent.refresh_from_db()
         self.assertEqual(self.intent.status, Intent.PENDING)
+
+    def test_accepting_intent_with_missing_product_persists_cancelled(self):
+        self.intent.product_string = "999999"
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.member.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        self.assertEqual(self.member.balance, 10000)
+
+    def test_accepting_intent_with_out_of_stock_product_persists_cancelled(self):
+        product = Product.objects.create(
+            name="Limited", price=1000, active=True, start_date=timezone.now().date(), quantity=1
+        )
+        Sale.objects.create(member=self.member, product=product, room=self.room, price=1000)
+        self.intent.product_string = str(product.pk)
+        self.intent.save()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+
+    @patch("requests.post")
+    def test_cancelling_intent_with_webhook_does_not_fail_save(self, mock_post):
+        self.intent.webhook_url = "https://example.com/hook"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.intent.product_string = "999999"
+        self.intent.save()
+        mock_post.reset_mock()
+
+        self.client.post(self.accept_url)
+
+        self.intent.refresh_from_db()
+        self.assertEqual(self.intent.status, Intent.CANCELLED)
+        mock_post.assert_called_once()

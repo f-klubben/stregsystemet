@@ -2,13 +2,13 @@ import hmac
 from datetime import timedelta
 from typing import Optional
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils import timezone
 
 from sso.models import MemberOTPRequest
 from stregsystem.models import Member
-from django.conf import settings
 
 
 class PasswordlessMemberBackend:
@@ -74,7 +74,31 @@ class PasswordlessMemberBackend:
         return member.paired_user
 
     def get_user(self, user_id) -> Optional[User]:
-        try:
-            return User.objects.get(pk=user_id)
-        except User.DoesNotExist:
-            return None
+        return User.objects.filter(pk=user_id, is_active=True).first()
+
+
+def sso_blocker(member: Member) -> Optional[str]:
+    if not member.active:
+        return "Din stregbruger er ikke længere aktiv. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.email:
+        return "Din stregbruger har ingen mailadresse. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.signup_due_paid:
+        return "Din stregbruger mangler at betale oprettelsesgebyret. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    if not member.signup_approved():
+        return "Din stregbruger mangler at blive godkendt af TREO'en. Kontakt TREO'en på treo@fklub.dk for hjælp"
+
+    return None
+
+
+def user_sso_blocker(user) -> Optional[str]:
+    if user is None or not user.is_authenticated:
+        return None
+
+    member = Member.from_user(user)
+    if member is None:
+        return "Din bruger er ikke koblet til en stregbruger. Kontakt TREO'en på treo@fklub.dk"
+
+    return sso_blocker(member)

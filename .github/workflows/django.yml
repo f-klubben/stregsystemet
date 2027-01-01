@@ -28,6 +28,8 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
         pip install coverage  # Explicitly install coverage
+    - name: Generate RSA key for OpenID Connect
+      run: python ./manage.py generatekey
     - name: Run Tests
       run: |
         coverage run ./manage.py test
