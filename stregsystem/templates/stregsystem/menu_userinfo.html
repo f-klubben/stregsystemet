@@ -65,6 +65,33 @@
    </div>
 
 
+   {% if session_list %}
+   <br />
+
+   <p><b>Aktive sessions:</b></p>
+
+   <table class="default">
+      <tr>
+         <th>Applikation</th>
+         <th>Beføjelser</th>
+         <th></th>
+      </tr>
+      {% for session in session_list %}
+         <tr>
+            <td>{{ session.application }}</td>
+            <td>{{ session.scope }}</td>
+            <td>
+                <form method="post" action="{% url 'revoke_session' room_id=room_id member_id=member_id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="session_id" value="{{ session.id }}">
+                    <button type="submit">Tilbagekald</button>
+                </form>
+            </td>
+         </tr>
+      {% endfor %}
+   </table>
+   {% endif %}
+
    <br />
 
    <p><b>I databasen ligger desuden følgende informationer om dig</b></p>

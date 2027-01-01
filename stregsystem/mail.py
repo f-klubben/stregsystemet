@@ -30,9 +30,10 @@ def send_welcome_mail(member):
 
 
 def send_payment_mail(member, amount, mobilepay_comment):
+    send_shame = bool(mobilepay_comment) and mobilepay_comment.strip().lower() != member.username.lower()
     send_template_mail(
         member,
-        "deposit_manual.html" if mobilepay_comment else "deposit_automatic.html",
+        "deposit_manual.html" if send_shame else "deposit_automatic.html",
         {
             **vars(member),
             "formatted_amount": money(amount),
