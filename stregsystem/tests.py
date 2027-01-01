@@ -2019,6 +2019,27 @@ class AutoPaymentTests(TestCase):
 
         mock_mail_method.assert_called_once()
 
+    @mock.patch('stregsystem.mail.send_template_mail')
+    def test_autopayment_mail_is_not_shame_when_comment_matches_username(self, mock_mail_method: MagicMock):
+        from stregsystem.management.commands.autopayment import Command
+
+        member = Member.objects.create(
+            username='tester', firstname='Test', lastname='Testsen', email='tables@nsa.gov', want_spam=True
+        )
+        MobilePayment.objects.create(
+            amount=5000,
+            comment='tester',
+            timestamp=timezone.now(),
+            transaction_id='156E027485173230',
+            member=member,
+        )
+
+        with mock.patch('stregsystem.mail.send_template_mail') as mock_mail_method:
+            Command().handle()
+
+        mock_mail_method.assert_called_once()
+        self.assertEqual(mock_mail_method.call_args.args[1], 'deposit_automatic.html')
+
 
 class CaffeineCalculatorTest(TestCase):
     def test_default_caffeine_is_zero(self):
@@ -2474,6 +2495,17 @@ class MailTests(TestCase):
 
         signup_request.approve()
         mock_mail_method.assert_called_once()
+
+    def test_payment_mail_is_shame_when_comment_is_not_username(self):
+        from stregsystem.mail import send_payment_mail
+
+        member = Member.objects.create(username='tester', email='tables@nsa.gov', want_spam=True)
+
+        with mock.patch('stregsystem.mail.send_template_mail') as mock_mail_method:
+            send_payment_mail(member, 5000, 'not-the-username')
+
+        mock_mail_method.assert_called_once()
+        self.assertEqual(mock_mail_method.call_args.args[1], 'deposit_manual.html')
 
 
 class DateAttributeTestCase(TestCase):
