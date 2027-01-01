@@ -1,17 +1,16 @@
-from fabric.api import task, sudo, cd, prefix, settings
+from fabric import task
 
 
 @task
-def deploy():
-    with cd("/data/stregsystem"):
-        sudo("systemctl stop stregsystem.socket")
-        sudo("systemctl stop stregsystem.service")
-        with settings(sudo_user='stregsystem'):
-            sudo("git pull --ff-only")
-            with prefix("source /data/stregsystem/venv/bin/activate"):
-                sudo("pip install -rrequirements.txt")
-                sudo("pip install -rrequirements-prod.txt")
-                sudo("python manage.py collectstatic --noinput")
-                sudo("python manage.py migrate")
-                sudo("python manage.py reloadthemes database")
-        sudo("systemctl start stregsystem.socket")
+def deploy(c):
+    with c.cd("/data/stregsystem"):
+        c.sudo("systemctl stop stregsystem.socket")
+        c.sudo("systemctl stop stregsystem.service")
+        c.sudo("git pull --ff-only", user="stregsystem")
+        with c.prefix("source /data/stregsystem/venv/bin/activate"):
+            c.sudo("pip install -rrequirements.txt", user="stregsystem")
+            c.sudo("pip install -rrequirements-prod.txt", user="stregsystem")
+            c.sudo("python manage.py collectstatic --noinput", user="stregsystem")
+            c.sudo("python manage.py migrate", user="stregsystem")
+            c.sudo("python manage.py reloadthemes database", user="stregsystem")
+        c.sudo("systemctl start stregsystem.socket")

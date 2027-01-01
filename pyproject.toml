@@ -62,4 +62,5 @@ dev = [
     "pre-commit>=4.6.0",
     "django-stubs>=6.0.5",
     "black>=26.5.1",
+    "fabric>=3.2,<4",
 ]
