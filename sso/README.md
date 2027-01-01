@@ -15,6 +15,7 @@ Scopes limit what a client may do. They are permissions requested by the client,
 
 - `openid`: Required for OpenID Connect (ID token / userinfo).
 - `profile`: Adds the member's `username` and `name` claims.
+- `email`: Adds the member's `email` claim.
 - `groups`: Adds a `groups` claim listing the names of the member's groups.
 - `group_members`: Lists every member's group memberships. Only a client-credentials client can hold it.
 - `sales`: Access to the member's sale history.
