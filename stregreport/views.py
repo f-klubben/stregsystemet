@@ -1,10 +1,10 @@
 import datetime
-from functools import reduce
+from collections import Counter
 
 import pytz
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import permission_required
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Sum
 from django.db.models.functions import TruncDay
 from django.forms import fields
 from django.forms.widgets import SelectDateWidget
@@ -12,11 +12,10 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render, get_object_or_404
 from django.urls import reverse
 from django.utils import dateparse, timezone
-from stregreport.forms import CategoryReportForm
+from stregreport.forms import CategoryReportForm, SalesReportForm
 from stregsystem.models import Category, Member, Product, Sale
 from stregreport.models import BreadRazzia, RazziaEntryOld
 from stregsystem.templatetags.stregsystem_extras import money
-import re
 
 
 @permission_required("stregsystem.access_sales_reports")
@@ -29,15 +28,18 @@ reports = staff_member_required(reports)
 
 @permission_required("stregsystem.access_sales_reports")
 def sales(request):
-    if request.method == 'POST':
-        try:
-            return sales_product(
-                request, parse_ids_string(request.POST['products']), request.POST['from_date'], request.POST['to_date']
-            )
-        except RuntimeError as ex:
-            return sales_product(request, None, None, None, error=ex.__str__())
-    else:
-        return sales_product(request, None, None, None)
+    today = timezone.localdate()
+    form = SalesReportForm(
+        request.POST if request.method == 'POST' else None,
+        initial={'from_date': today.replace(day=1), 'to_date': today},
+    )
+    context = {'form': form}
+    if form.is_valid():
+        from_date = form.cleaned_data['from_date']
+        to_date = form.cleaned_data['to_date']
+        context.update(sales_report(form.selected_products(), from_date, to_date))
+        context.update({'from_date': from_date, 'to_date': to_date})
+    return render(request, 'admin/stregsystem/report/sales.html', context)
 
 
 sales = staff_member_required(sales)
@@ -255,48 +257,122 @@ def ranks(request, year=None):
 ranks = staff_member_required(ranks)
 
 
-@permission_required("stregsystem.access_sales_reports")
-def sales_product(request, ids, from_time, to_time, error=None):
-    date_format = '%Y-%m-%d'
+def sales_report(products, from_date, to_date):
+    """Sales of the given products in the whole local (Europe/Copenhagen) days from_date..to_date, both included."""
+    period_start = _start_of_local_day(from_date)
+    period_end = _start_of_local_day(to_date + datetime.timedelta(days=1))
+    ids = [p.pk for p in products]
+    purchases = group_into_purchases(ids, period_start, period_end)
 
-    if error is not None:
-        return render(request, 'admin/stregsystem/report/error_invalidsalefetch.html', {'error': error})
-
-    try:
-        from_time_date = datetime.datetime.strptime(from_time, date_format)
-        from_date_time_tz_aware = timezone.datetime(
-            from_time_date.year, from_time_date.month, from_time_date.day, tzinfo=pytz.UTC
-        )
-    except (ValueError, TypeError):
-        from_date_time_tz_aware = first_of_month(timezone.now())
-    from_time = from_date_time_tz_aware.strftime(date_format)
-
-    try:
-        to_date_time = late(timezone.datetime.strptime(to_time, date_format))
-        to_date_time_tz_aware = timezone.datetime(
-            to_date_time.year, to_date_time.month, to_date_time.day, tzinfo=pytz.UTC
-        )
-    except (ValueError, TypeError):
-        to_date_time = timezone.now()
-    to_time = to_date_time.strftime(date_format)
+    purchases_per_product = Counter(product_id for product_id, _, _ in purchases)
+    result = Product.objects.filter(
+        id__in=ids,
+        sale__timestamp__gte=period_start,
+        sale__timestamp__lt=period_end,
+    ).annotate(Count('sale'), Sum('sale__price'))
     sales = []
-    if ids is not None and len(ids) > 0:
-        products = reduce(lambda a, b: a + str(b) + ' ', ids, '')
-        query = reduce(lambda x, y: x | y, [Q(id=z) for z in ids])
-        query &= Q(sale__timestamp__gt=from_date_time_tz_aware)
-        query &= Q(sale__timestamp__lte=to_date_time_tz_aware)
-        result = Product.objects.filter(query).annotate(Count('sale'), Sum('sale__price'))
+    total_count = 0
+    total_purchases = 0
+    total_price = 0
+    for r in result:
+        sales.append((r.pk, r.name, r.sale__count, purchases_per_product[r.pk], money(r.sale__price__sum)))
+        total_count += r.sale__count
+        total_purchases += purchases_per_product[r.pk]
+        total_price += r.sale__price__sum
+    sales.append(('', 'TOTAL', total_count, total_purchases, money(total_price)))
 
-        count = 0
-        sum = 0
-        for r in result:
-            sales.append((r.pk, r.name, r.sale__count, money(r.sale__price__sum)))
-            count = count + r.sale__count
-            sum = sum + r.sale__price__sum
+    daily_products, daily_rows, daily_totals = sales_per_day(ids, purchases)
+    return {
+        'sales': sales,
+        'daily_products': daily_products,
+        'daily_rows': daily_rows,
+        'daily_totals': daily_totals,
+        'purchase_sizes': purchase_sizes(daily_products, purchases),
+    }
 
-        sales.append(('', 'TOTAL', count, money(sum)))
 
-    return render(request, 'admin/stregsystem/report/sales.html', locals())
+# A purchase of e.g. 4 of a product ("fadøl:4") is stored as 4 separate sales, with timestamps
+# microseconds apart. Sales of the same product by the same member this close together are one purchase.
+PURCHASE_MAX_GAP = datetime.timedelta(milliseconds=250)
+
+
+def group_into_purchases(ids, period_start, period_end):
+    """
+    Groups the sales of the given products in [period_start, period_end) into purchases.
+
+    Returns a list of (product_id, timestamp of first sale, number of units bought).
+    """
+    sales = (
+        Sale.objects.filter(product_id__in=ids, timestamp__gte=period_start, timestamp__lt=period_end)
+        .order_by('member_id', 'product_id', 'timestamp')
+        .values_list('member_id', 'product_id', 'timestamp')
+    )
+    purchases = []
+    previous = None
+    for member_id, product_id, timestamp in sales:
+        if (
+            previous is not None
+            and previous[0] == member_id
+            and previous[1] == product_id
+            and timestamp - previous[2] <= PURCHASE_MAX_GAP
+        ):
+            purchases[-1][2] += 1
+        else:
+            purchases.append([product_id, timestamp, 1])
+        previous = (member_id, product_id, timestamp)
+    return [tuple(p) for p in purchases]
+
+
+def _start_of_local_day(date):
+    return timezone.make_aware(datetime.datetime(date.year, date.month, date.day))
+
+
+def sales_per_day(ids, purchases):
+    """
+    Counts units sold and purchases of each of the given products per local calendar day.
+
+    Returns (products, rows, totals) where
+      products is the list of (id, name) columns, in the order the ids were given,
+      rows is a list of (date, [(units, purchases) per product], (units, purchases) that day)
+        for every day with at least one sale, oldest first,
+      totals is [(units, purchases) per product] + [(units, purchases) in total].
+    A purchase is counted on the day of its first unit.
+    """
+    names = dict(Product.objects.filter(id__in=ids).values_list('id', 'name'))
+    product_ids = [i for i in dict.fromkeys(ids) if i in names]
+    products = [(i, names[i]) for i in product_ids]
+
+    per_day = {}
+    for product_id, timestamp, units in purchases:
+        day = timezone.localtime(timestamp).date()
+        counts = per_day.setdefault(day, {}).setdefault(product_id, [0, 0])
+        counts[0] += units
+        counts[1] += 1
+
+    rows = []
+    totals = [(0, 0)] * len(product_ids)
+    for day in sorted(per_day):
+        counts = [tuple(per_day[day].get(pid, (0, 0))) for pid in product_ids]
+        totals = [(tu + u, tp + p) for (tu, tp), (u, p) in zip(totals, counts)]
+        rows.append((day, counts, _sum_pairs(counts)))
+    return products, rows, totals + [_sum_pairs(totals)]
+
+
+def _sum_pairs(pairs):
+    return (sum(u for u, _ in pairs), sum(p for _, p in pairs))
+
+
+def purchase_sizes(products, purchases):
+    """
+    How many units were bought at a time.
+
+    Returns a list of (units per purchase, [purchases of that size per product], purchases of that size in total),
+    smallest size first.
+    """
+    sizes = {}
+    for product_id, _, units in purchases:
+        sizes.setdefault(units, Counter())[product_id] += 1
+    return [(size, [sizes[size][pid] for pid, _ in products], sum(sizes[size].values())) for size in sorted(sizes)]
 
 
 # renders stats for the year starting at first friday in december (year - 1) to the first friday in december (year)
@@ -374,24 +450,6 @@ def fjule_party(year):
     first_december = timezone.datetime(year, 12, 1, 22, tzinfo=pytz.timezone("Europe/Copenhagen"))
     days_to_add = (11 - first_december.weekday()) % 7
     return first_december + datetime.timedelta(days=days_to_add)
-
-
-# "  (whitespace) 23   (whitespace)   43 (whitespace)   " -> [23, 43]
-def parse_ids_string(ids_string):
-    try:
-        id_strings = re.split(r"\s+", ids_string.strip())
-        id_ints = list(map(int, id_strings))
-        return id_ints
-    except ValueError as ex:
-        raise RuntimeError("The list contained an invalid id: {}".format(ex.__str__()))
-
-
-def late(date):
-    return timezone.datetime(date.year, date.month, date.day, 23, 59, 59)
-
-
-def first_of_month(date):
-    return timezone.datetime(date.year, date.month, 1, 23, 59, 59)
 
 
 @permission_required("stregsystem.access_sales_reports")
