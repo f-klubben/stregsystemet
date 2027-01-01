@@ -529,7 +529,15 @@ class DiscoveryTests(TestCase):
             response = self.client.get(reverse("oauth2_provider:oidc-connect-discovery-info"))
         self.assertEqual(
             set(response.json()["scopes_supported"]),
-            {"openid", "profile", "groups", "group_members", "sales", "perform_sale"},
+            {
+                "openid",
+                "profile",
+                "email",
+                "groups",
+                "group_members",
+                "sales",
+                "perform_sale",
+            },
         )
 
     def test_well_known_redirects_to_provider_document(self):
@@ -591,7 +599,7 @@ class ClientCredentialsScopeTests(OIDCEnabledTestCase):
         )
 
     def test_identity_scopes_are_rejected(self):
-        for scope in ("openid", "profile", "groups", "openid profile groups"):
+        for scope in ("openid", "profile", "groups", "email", "openid profile groups"):
             response = self._token(scope)
             self.assertEqual(response.status_code, 400, scope)
             self.assertEqual(response.json()["error"], "invalid_scope", scope)
@@ -757,6 +765,14 @@ class ProviderFlowTests(ProviderFlowTestCase):
     def test_groups_claim_reaches_the_id_token(self):
         self.user.groups.add(Group.objects.create(name="treo"))
         self.assertEqual(_jwt_claims(self._mint()["id_token"])["groups"], ["treo"])
+
+    def test_email_claim_reaches_the_id_token(self):
+        claims = _jwt_claims(self._mint("openid profile email")["id_token"])
+        self.assertEqual(claims["email"], "jeff@example.com")
+
+    def test_email_claim_requires_the_email_scope(self):
+        claims = _jwt_claims(self._mint()["id_token"])
+        self.assertNotIn("email", claims)
 
     def test_service_scope_is_not_grantable_through_a_login(self):
         url = self._authorize_url("openid group_members")
