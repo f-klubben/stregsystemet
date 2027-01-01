@@ -10,7 +10,6 @@ class StregsystemOAuth2Validator(OAuth2Validator):
     oidc_claim_scope = OAuth2Validator.oidc_claim_scope | {
         "groups": "groups",
         "username": "profile",
-        "email": "email",
     }
 
     # These describe a member, so they only make sense for a client acting as one.
